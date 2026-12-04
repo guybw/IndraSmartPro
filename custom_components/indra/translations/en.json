@@ -11,6 +11,10 @@
       "verify": {
         "title": "Verify Email",
         "description": "A magic link has been sent to {email}. Please click the link in your email, then press Submit."
+      },
+      "reauth_confirm": {
+        "title": "Log in to Indra again",
+        "description": "Your Indra login for {email} has expired. Press Submit to send a new magic link to that address."
       }
     },
     "error": {
@@ -20,7 +24,8 @@
       "unknown": "Unexpected error occurred"
     },
     "abort": {
-      "already_configured": "Account is already configured"
+      "already_configured": "Account is already configured",
+      "reauth_successful": "Logged in again. The integration has been reloaded."
     }
   },
   "options": {

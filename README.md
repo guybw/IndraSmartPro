@@ -53,11 +53,12 @@ This integration brings your Indra charger into Home Assistant for local monitor
 ### Marketplace (Recommended)
 Home Assistant 2026.11 and later include the Marketplace, which replaces HACS:
 1. Go to **Settings** → **Marketplace**
-2. Add `https://github.com/guybw/IndraSmartPro` as a **custom repository** (type: **Integration**)
-3. Search for "Indra EV Charger" and install it
-4. **Restart Home Assistant** (required!)
+2. Search for "**Indra EV Charger**" and install it
+3. **Restart Home Assistant** (required!)
 
-On Home Assistant 2026.10 or older you can still use HACS: add the same URL under **Custom repositories**, then download and restart.
+On Home Assistant 2026.10 or older, search for it in HACS the same way, then download and restart.
+
+If the search doesn't find it, add `https://github.com/guybw/IndraSmartPro` as a **custom repository** (type: **Integration**) first, then search again.
 
 ### Manual Installation
 1. Copy the `custom_components/indra` folder to your Home Assistant `config/custom_components/` directory
@@ -75,6 +76,8 @@ Click the "Add Integration" badge above to jump straight to setup, or do it manu
 5. Return to Home Assistant and click **Submit**
 
 The integration uses Indra's magic link authentication (passwordless). Your JWT token is stored locally and will be automatically refreshed when needed.
+
+If the token can't be refreshed (for example, Home Assistant was offline for longer than the 30 days a token lasts), Home Assistant shows a **Reconfigure** prompt for the integration under **Settings** → **Devices & Services**. Follow it to get a new magic link for the same email; your entities and history are kept.
 
 ### Options
 After setup, you can configure:

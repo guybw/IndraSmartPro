@@ -6,6 +6,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -232,7 +233,9 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # retry loop if the API keeps reporting the refreshed token
             # as invalid (e.g. a persistent server-side auth problem).
             if retry:
-                raise UpdateFailed(f"Authentication failed after refresh: {err}") from err
+                raise ConfigEntryAuthFailed(
+                    f"Authentication failed after refresh: {err}"
+                ) from err
             _LOGGER.warning("Auth error, attempting token refresh")
             try:
                 refreshed = await self.hass.async_add_executor_job(
@@ -241,7 +244,9 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             except IndraApiError as refresh_err:
                 raise UpdateFailed(f"Token refresh failed: {refresh_err}") from refresh_err
             if not refreshed:
-                raise UpdateFailed(f"Authentication failed: {err}") from err
+                # Indra refused to renew the token: ask the user to log in
+                # again rather than failing every poll from now on.
+                raise ConfigEntryAuthFailed(f"Authentication failed: {err}") from err
             self._save_token()
             # Retry once after refresh
             return await self._async_update_data(retry=retry + 1)

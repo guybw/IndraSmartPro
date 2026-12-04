@@ -272,3 +272,28 @@ def test_every_request_passes_a_timeout(stub, monkeypatch):
         api.request_magic_link()  # 404 from the stub
     assert len(seen) == 17
     assert all(t == api_module.REQUEST_TIMEOUT for t in seen)
+
+
+# -- the account email and mobile key never reach an error or the log ---------
+
+
+def test_errors_leave_out_email_and_mobile_key(refused, caplog):
+    """The magic link URLs contain the email and mobile key; keep them private."""
+    api = IndraApi("private.person@example.com", mobile_key="secret-mobile-key")
+    for call in (api.request_magic_link, lambda: api.get_token("hash")):
+        with pytest.raises(IndraApiError) as err:
+            call()
+        text = str(err.value)
+        assert "private.person" not in text
+        assert "secret-mobile-key" not in text
+        assert "127.0.0.1" not in text
+        assert err.value.__cause__ is None
+        assert err.value.__suppress_context__
+    assert "GET magic_link failed: ConnectionError" in str(
+        pytest.raises(IndraApiError, api.request_magic_link).value
+    )
+
+    assert api.lock_charger("device-uid") is False
+    assert "PUT lock failed" in caplog.text
+    assert "private.person" not in caplog.text
+    assert "secret-mobile-key" not in caplog.text

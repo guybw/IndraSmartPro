@@ -2,6 +2,9 @@
 
 import logging
 import asyncio
+from collections.abc import Mapping
+from typing import Any
+
 import voluptuous as vol
 
 from homeassistant import config_entries
@@ -49,27 +52,56 @@ class IndraConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             await self.async_set_unique_id(self._email)
             self._abort_if_unique_id_configured()
 
-            # Create API and request magic link
-            self._api = IndraApi(self._email)
-            self._mobile_key = self._api.mobile_key
-
-            try:
-                self._hash = await self.hass.async_add_executor_job(
-                    self._api.request_magic_link
-                )
+            errors = await self._request_magic_link()
+            if not errors:
                 return await self.async_step_verify()
-            except IndraApiError as err:
-                _LOGGER.error("Failed to request magic link: %s", err)
-                errors["base"] = "cannot_connect"
-            except Exception as err:
-                _LOGGER.exception("Unexpected error: %s", err)
-                errors["base"] = "unknown"
 
         return self.async_show_form(
             step_id="user",
             data_schema=STEP_USER_DATA_SCHEMA,
             errors=errors,
         )
+
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]):
+        """Start reauth when the stored token has lapsed and can't be refreshed."""
+        self._email = entry_data[CONF_EMAIL]
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input=None):
+        """Confirm, then send a new magic link to the account's email."""
+        errors = {}
+
+        if user_input is not None:
+            errors = await self._request_magic_link()
+            if not errors:
+                return await self.async_step_verify()
+
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema({}),
+            errors=errors,
+            description_placeholders={"email": self._email},
+        )
+
+    async def _request_magic_link(self) -> dict[str, str]:
+        """Ask Indra to email a magic link for self._email.
+
+        Uses a new mobile key each time, as the app does on a fresh login.
+        Returns form errors, empty on success.
+        """
+        self._api = IndraApi(self._email)
+        self._mobile_key = self._api.mobile_key
+        try:
+            self._hash = await self.hass.async_add_executor_job(
+                self._api.request_magic_link
+            )
+        except IndraApiError as err:
+            _LOGGER.error("Failed to request magic link: %s", err)
+            return {"base": "cannot_connect"}
+        except Exception:
+            _LOGGER.exception("Unexpected error requesting magic link")
+            return {"base": "unknown"}
+        return {}
 
     async def async_step_verify(self, user_input=None):
         """Handle magic link verification step."""
@@ -96,6 +128,19 @@ class IndraConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         self._api.get_devices
                     )
                     if devices:
+                        if self.source == config_entries.SOURCE_REAUTH:
+                            entry = self.hass.config_entries.async_get_entry(
+                                self.context["entry_id"]
+                            )
+                            return self.async_update_reload_and_abort(
+                                entry,
+                                data={
+                                    **entry.data,
+                                    CONF_MOBILE_KEY: self._mobile_key,
+                                    CONF_JWT_TOKEN: token,
+                                },
+                                reason="reauth_successful",
+                            )
                         return self.async_create_entry(
                             title=f"Indra Charger ({self._email})",
                             data={

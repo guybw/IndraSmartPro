@@ -5,7 +5,7 @@ import logging
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_EMAIL, Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 
 from .api import IndraApi, IndraApiError
 from .const import DOMAIN, CONF_MOBILE_KEY, CONF_JWT_TOKEN
@@ -39,18 +39,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         raise ConfigEntryNotReady(f"Indra API not reachable: {err}") from err
 
     if not valid:
-        if refreshed:
-            # Update stored token
-            hass.config_entries.async_update_entry(
-                entry,
-                data={
-                    **entry.data,
-                    CONF_JWT_TOKEN: api.jwt_token,
-                },
+        if not refreshed:
+            # The token has lapsed and Indra won't renew it. Home Assistant
+            # starts the reauth flow, which logs in again by magic link.
+            raise ConfigEntryAuthFailed(
+                "Indra login has expired and could not be refreshed"
             )
-        else:
-            _LOGGER.error("Failed to refresh token, re-authentication required")
-            # Could trigger reauth flow here
+        hass.config_entries.async_update_entry(
+            entry,
+            data={
+                **entry.data,
+                CONF_JWT_TOKEN: api.jwt_token,
+            },
+        )
 
     # Create coordinator
     coordinator = IndraDataUpdateCoordinator(hass, api, entry)
