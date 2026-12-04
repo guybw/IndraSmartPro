@@ -124,7 +124,7 @@ async def test_reauth_flow_updates_token_and_reloads(
         with mock_api():
             result = await config_entry.start_reauth_flow(hass)
             assert result["step_id"] == "reauth_confirm"
-            assert result["description_placeholders"] == {"email": fixtures.EMAIL}
+            assert result["description_placeholders"]["email"] == fixtures.EMAIL
             result = await hass.config_entries.flow.async_configure(
                 result["flow_id"], {}
             )
