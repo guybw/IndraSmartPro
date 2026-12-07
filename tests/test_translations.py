@@ -8,9 +8,11 @@ import pytest
 import yaml
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import device_registry as dr
 
 from custom_components.indra.const import DOMAIN
 
+from . import fixtures
 from .conftest import mock_api
 from .test_services import INDRA_ACTIONS
 
@@ -37,7 +39,7 @@ def test_the_english_translation_matches_strings_json() -> None:
 
 def test_the_key_scan_finds_keys_the_code_raises() -> None:
     """Control: the scan below could find a key, so an empty miss list means something."""
-    assert {"history_malformed", "end_date_before_start_date"} <= _raised_keys()
+    assert {"no_charging_session", "end_date_before_start_date"} <= _raised_keys()
 
 
 def test_every_raised_translation_key_has_a_message() -> None:
@@ -68,18 +70,15 @@ async def test_an_action_error_reaches_the_user_as_a_sentence(
     hass: HomeAssistant, config_entry
 ) -> None:
     """The bare translation key is what users would see if the message were missing."""
-    with mock_api():
+    with mock_api(get_active_transactions={"return_value": []}):
         config_entry.add_to_hass(hass)
         assert await hass.config_entries.async_setup(config_entry.entry_id)
         await hass.async_block_till_done()
+        device = dr.async_get(hass).async_get_device({(DOMAIN, fixtures.DEVICE_UID)})
         with pytest.raises(ServiceValidationError) as raised:
             await hass.services.async_call(
-                DOMAIN,
-                "get_sessions",
-                {"start_date": "2026-02-02", "end_date": "2026-02-01"},
-                blocking=True,
-                return_response=True,
+                DOMAIN, "pause_charging", {"device_id": device.id}, blocking=True
             )
 
     # Home Assistant drops the message's closing full stop when it renders it.
-    assert str(raised.value) == "The end date is before the start date"
+    assert str(raised.value) == "There is no charging session in progress on this charger"

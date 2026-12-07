@@ -27,3 +27,48 @@ import_statistics:
       selector:
         config_entry:
           integration: indra
+
+pause_charging:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: indra
+
+resume_charging:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: indra
+
+interrupt_charging:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: indra
+    mode:
+      required: true
+      selector:
+        select:
+          translation_key: interrupt_mode
+          options:
+            - idle
+            - charge
+            - discharge
+            - exportmatch
+            - loadmatch
+            - clear
+    limit:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 32
+          step: 0.5
+          unit_of_measurement: A
+          mode: box

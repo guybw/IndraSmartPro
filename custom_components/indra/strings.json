@@ -157,6 +157,56 @@
           "description": "The Indra account to import from. Needed only when more than one is set up."
         }
       }
+    },
+    "pause_charging": {
+      "name": "Pause charging",
+      "description": "Pauses the charging session in progress on an Indra charger.",
+      "fields": {
+        "device_id": {
+          "name": "Charger",
+          "description": "The Indra charger whose session to pause."
+        }
+      }
+    },
+    "resume_charging": {
+      "name": "Resume charging",
+      "description": "Resumes the paused charging session on an Indra charger.",
+      "fields": {
+        "device_id": {
+          "name": "Charger",
+          "description": "The Indra charger whose session to resume."
+        }
+      }
+    },
+    "interrupt_charging": {
+      "name": "Interrupt charging",
+      "description": "Switches the charging session in progress on an Indra charger to another mode until cleared.",
+      "fields": {
+        "device_id": {
+          "name": "Charger",
+          "description": "The Indra charger whose session to interrupt."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "What the charger does instead. Clear ends the interruption."
+        },
+        "limit": {
+          "name": "Current limit",
+          "description": "Current limit in amps. Required for charge and discharge; not allowed for any other mode."
+        }
+      }
+    }
+  },
+  "selector": {
+    "interrupt_mode": {
+      "options": {
+        "idle": "Idle",
+        "charge": "Charge",
+        "discharge": "Discharge",
+        "exportmatch": "Match export",
+        "loadmatch": "Match load",
+        "clear": "Clear interruption"
+      }
     }
   },
   "exceptions": {
@@ -195,6 +245,30 @@
     },
     "statistics_malformed_response": {
       "message": "Indra returned a charging session that could not be read."
+    },
+    "charger_not_found": {
+      "message": "The selected device is not an Indra charger."
+    },
+    "charger_not_loaded": {
+      "message": "The Indra account for this charger is not loaded."
+    },
+    "no_charging_session": {
+      "message": "There is no charging session in progress on this charger."
+    },
+    "interrupt_limit_required": {
+      "message": "Interrupt mode {mode} needs a current limit."
+    },
+    "interrupt_limit_not_allowed": {
+      "message": "Interrupt mode {mode} does not take a current limit."
+    },
+    "charging_command_refused": {
+      "message": "Indra refused the {service} command."
+    },
+    "charging_command_api_error": {
+      "message": "Could not reach Indra to send the charging command."
+    },
+    "charging_command_auth_failed": {
+      "message": "The Indra login has expired. Log in again, then retry."
     }
   }
 }
