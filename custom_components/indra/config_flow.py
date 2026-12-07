@@ -1,7 +1,7 @@
 """Config flow for Indra EV Charger integration."""
 
-import logging
 import asyncio
+import logging
 from collections.abc import Mapping
 from typing import Any
 
@@ -23,6 +23,11 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# How long to wait for the magic link to be clicked: Indra is polled for the
+# token TOKEN_POLL_ATTEMPTS times, TOKEN_POLL_INTERVAL seconds apart (60 s).
+TOKEN_POLL_ATTEMPTS = 30
+TOKEN_POLL_INTERVAL = 2
 
 STEP_USER_DATA_SCHEMA = vol.Schema({
     vol.Required(CONF_EMAIL): str,
@@ -104,64 +109,69 @@ class IndraConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return {}
 
     async def async_step_verify(self, user_input=None):
-        """Handle magic link verification step."""
+        """Wait for the magic link to be clicked, then save the login."""
         errors = {}
 
         if user_input is not None:
-            # Poll for token
-            token = None
-            for _ in range(30):  # Try for 60 seconds
-                try:
-                    token = await self.hass.async_add_executor_job(
-                        self._api.get_token, self._hash
-                    )
-                    if token:
-                        break
-                except Exception:
-                    pass
-                await asyncio.sleep(2)
-
-            if token:
-                # Verify token works by getting devices
-                try:
-                    devices = await self.hass.async_add_executor_job(
-                        self._api.get_devices
-                    )
-                    if devices:
-                        if self.source == config_entries.SOURCE_REAUTH:
-                            entry = self.hass.config_entries.async_get_entry(
-                                self.context["entry_id"]
-                            )
-                            return self.async_update_reload_and_abort(
-                                entry,
-                                data={
-                                    **entry.data,
-                                    CONF_MOBILE_KEY: self._mobile_key,
-                                    CONF_JWT_TOKEN: token,
-                                },
-                                reason="reauth_successful",
-                            )
-                        return self.async_create_entry(
-                            title=f"Indra Charger ({self._email})",
-                            data={
-                                CONF_EMAIL: self._email,
-                                CONF_MOBILE_KEY: self._mobile_key,
-                                CONF_JWT_TOKEN: token,
-                            },
-                        )
-                    else:
-                        errors["base"] = "no_devices"
-                except IndraApiError:
-                    errors["base"] = "cannot_connect"
+            try:
+                token = await self._async_poll_token()
+            except Exception:  # noqa: BLE001 - shown as "unknown", not lost
+                _LOGGER.exception("Unexpected error waiting for the magic link")
+                errors["base"] = "unknown"
             else:
-                errors["base"] = "auth_timeout"
+                if token is None:
+                    errors["base"] = "auth_timeout"
+                elif device_error := await self._async_check_devices():
+                    errors["base"] = device_error
+                else:
+                    return self._async_save_login(token)
 
-        # Show form with empty schema (just a submit button)
         return self.async_show_form(
             step_id="verify",
             data_schema=vol.Schema({}),
             errors=errors,
             description_placeholders={"email": self._email},
+        )
+
+    async def _async_poll_token(self) -> str | None:
+        """Poll Indra until the link is clicked; None if it never is.
+
+        An API error is a missed poll (the link may be clicked from a phone
+        on a flaky connection), so it is logged and polling goes on.
+        """
+        for _ in range(TOKEN_POLL_ATTEMPTS):
+            try:
+                token = await self.hass.async_add_executor_job(
+                    self._api.get_token, self._hash
+                )
+            except IndraApiError as err:
+                _LOGGER.debug("Token poll failed, retrying: %s", err)
+            else:
+                if token:
+                    return token
+            await asyncio.sleep(TOKEN_POLL_INTERVAL)
+        return None
+
+    async def _async_check_devices(self) -> str:
+        """Check the new login can see a charger. Returns a form error or ""."""
+        try:
+            devices = await self.hass.async_add_executor_job(self._api.get_devices)
+        except IndraApiError:
+            return "cannot_connect"
+        return "" if devices else "no_devices"
+
+    def _async_save_login(self, token: str):
+        """Create the entry, or update it and reload when logging in again."""
+        login = {CONF_MOBILE_KEY: self._mobile_key, CONF_JWT_TOKEN: token}
+        if self.source == config_entries.SOURCE_REAUTH:
+            return self.async_update_reload_and_abort(
+                self._get_reauth_entry(),
+                data_updates=login,
+                reason="reauth_successful",
+            )
+        return self.async_create_entry(
+            title=f"Indra Charger ({self._email})",
+            data={CONF_EMAIL: self._email, **login},
         )
 
     @staticmethod
