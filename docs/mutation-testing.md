@@ -53,9 +53,13 @@ deleted test file and `setup.cfg`.
 
 ## Latest scores
 
-mutmut 3.10.0, 2026-12-07, 2325 mutants. A mutant counts as caught when a
-test failed or the run timed out on it (the stub server waits on a request
-the mutant never sends correctly).
+mutmut 3.10.0, 2026-12-07, 2325 mutants, run against the 1.2.0 code
+(commit 847c60b) before the setup, switch, translation and report changes
+were added, so `reports.py` is not in the table. A mutant counts as caught
+when a test failed or the run timed out on it (the stub server waits on a
+request the mutant never sends correctly). The two `astimezone(None)`
+mutants below were killed after this run and are still counted as
+survivors here.
 
 | Module | Before | After |
 |---|---|---|
@@ -71,8 +75,17 @@ the mutant never sends correctly).
 
 ## What still survives, and why it is left
 
-The 289 survivors were each read. None is a behaviour a test should pin:
+The 289 survivors were each read. Two were behaviours a test should pin
+and are now killed (see the first item); none of the rest is:
 
+- **`astimezone(None)` in place of `astimezone(UTC)`** in
+  `statistics._floor_to_hour` and `sessions._as_time`. Not equivalent: it
+  converts to the host's zone, which only matches UTC while the test
+  process runs in UTC. In a half-hour zone it floors to the wrong UTC hour
+  (25 of the 56 tests in `test_statistics.py` failed with the mutant and
+  `TZ=Asia/Kolkata`, none with `TZ=UTC`). Killed by the
+  `..._whatever_the_host_time_zone` tests, which run under the
+  `host_in_a_half_hour_zone` fixture.
 - **Log messages** (most of them). `_LOGGER` text and arguments; changing
   them changes no behaviour.
 - **Endpoint labels in error text on paths no test reaches through HTTP.**
@@ -82,16 +95,20 @@ The 289 survivors were each read. None is a behaviour a test should pin:
 - **Equivalent mutants.** HTTP methods and header names in another case
   (`requests` and HTTP treat them the same); `date(year, month, 2)` in place
   of day 1 as a validity check; extra base64 padding, which the decoder
-  ignores; `astimezone(None)` in place of UTC, identical while the test
-  process runs in UTC; `retry + 2` or `retry - 1` in place of `retry + 1`
+  ignores; `retry + 2` or `retry - 1` in place of `retry + 1`
   (any non-zero retry behaves alike); a placeholder value in a dict used as
   a set; initial values that are overwritten before use; `self.devices`,
   which nothing reads; `_save_token`'s token check, which is only reached
   after a refresh has set a token.
-- **Not yet explained: the arguments to `statistics_during_period`** in
-  `statistics.py` (the statistic id set and the `"hour"` period). The
-  import tests pass with them changed; why the recorder still returns the
-  same rows has not been looked into.
+- **The arguments to `statistics_during_period`** in `statistics.py`, also
+  equivalent. With the statistic id set replaced by `None` the recorder
+  returns every statistic, still keyed by id, so `.get(statistic_id)` reads
+  the same rows ("If statistic_ids is omitted, returns statistics for all
+  statistics ids"). The period only changes the result for `"day"`,
+  `"week"`, `"month"`, `"year"` (which realign the range) and `"5minute"`
+  (which picks the short-term table); any other string reads the hourly
+  table as `"hour"` does. Checked in the recorder source of the Home
+  Assistant 2026.8 test harness, not in 2026.12.
 - **Home Assistant defaults.** A form's `step_id` (it defaults to the
   current step), an empty form's `data_schema`, and the title of an options
   entry (discarded).
