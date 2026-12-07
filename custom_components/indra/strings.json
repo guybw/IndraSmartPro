@@ -281,6 +281,33 @@
     },
     "switch_command_auth_failed": {
       "message": "The Indra login has expired. Log in again, then retry."
+    },
+    "setup_api_unreachable": {
+      "message": "Could not reach Indra to check the login: {error}"
+    },
+    "setup_login_expired": {
+      "message": "The Indra login has expired and could not be refreshed."
+    },
+    "poll_api_error": {
+      "message": "Error fetching data from Indra: {error}"
+    },
+    "poll_malformed_response": {
+      "message": "Indra sent a response that could not be read: {error_type}"
+    },
+    "poll_login_refused": {
+      "message": "Indra rejected the login: {error}"
+    },
+    "poll_login_refused_after_refresh": {
+      "message": "Indra still rejected the login after it was refreshed: {error}"
+    },
+    "token_refresh_failed": {
+      "message": "Could not refresh the Indra login: {error}"
+    },
+    "history_poll_failed": {
+      "message": "Error fetching charging history: {error}"
+    },
+    "history_poll_malformed": {
+      "message": "Indra sent charging history that could not be read: {error_type}"
     }
   }
 }

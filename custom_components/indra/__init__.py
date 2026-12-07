@@ -55,14 +55,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: IndraConfigEntry) -> boo
             _LOGGER.info("Token invalid, attempting refresh")
             refreshed = await hass.async_add_executor_job(api.refresh_token)
     except IndraApiError as err:
-        raise ConfigEntryNotReady(f"Indra API not reachable: {err}") from err
+        raise ConfigEntryNotReady(
+            translation_domain=DOMAIN,
+            translation_key="setup_api_unreachable",
+            translation_placeholders={"error": str(err)},
+        ) from err
 
     if not valid:
         if not refreshed:
             # The token has lapsed and Indra won't renew it. Home Assistant
             # starts the reauth flow, which logs in again by magic link.
             raise ConfigEntryAuthFailed(
-                "Indra login has expired and could not be refreshed"
+                translation_domain=DOMAIN, translation_key="setup_login_expired"
             )
         hass.config_entries.async_update_entry(
             entry,

@@ -150,10 +150,17 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except IndraAuthError as err:
             return await self._recover_from_auth_error(err, retry)
         except IndraApiError as err:
-            raise UpdateFailed(f"Error fetching data: {err}") from err
-        except MALFORMED_RESPONSE_ERRORS as err:
             raise UpdateFailed(
-                f"Indra sent a response that could not be read: {type(err).__name__}"
+                translation_domain=DOMAIN,
+                translation_key="poll_api_error",
+                translation_placeholders={"error": str(err)},
+            ) from err
+        except MALFORMED_RESPONSE_ERRORS as err:
+            # Only the type: the message could repeat the response's contents.
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="poll_malformed_response",
+                translation_placeholders={"error_type": type(err).__name__},
             ) from err
 
     async def _fetch_all_devices(self) -> dict[str, Any]:
@@ -259,15 +266,25 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # server-side auth problem).
         if retry:
             raise ConfigEntryAuthFailed(
-                f"Authentication failed after refresh: {err}"
+                translation_domain=DOMAIN,
+                translation_key="poll_login_refused_after_refresh",
+                translation_placeholders={"error": str(err)},
             ) from err
         _LOGGER.warning("Auth error, attempting token refresh")
         try:
             refreshed = await self.async_refresh_rejected_token()
         except IndraApiError as refresh_err:
-            raise UpdateFailed(f"Token refresh failed: {refresh_err}") from refresh_err
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="token_refresh_failed",
+                translation_placeholders={"error": str(refresh_err)},
+            ) from refresh_err
         if not refreshed:
             # Indra refused to renew the token: ask the user to log in
             # again rather than failing every poll from now on.
-            raise ConfigEntryAuthFailed(f"Authentication failed: {err}") from err
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN,
+                translation_key="poll_login_refused",
+                translation_placeholders={"error": str(err)},
+            ) from err
         return await self._async_update_data(retry=retry + 1)

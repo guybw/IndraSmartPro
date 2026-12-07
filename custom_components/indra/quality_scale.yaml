@@ -137,8 +137,8 @@ rules:
     status: done
     comment: Every entity's translation_key is its unique-id key (entity.py) and its name is in strings.json; tests/test_entity_metadata.py checks each one, and the snapshot holds entity ids and names unchanged.
   exception-translations:
-    status: todo
-    comment: Every action error carries a translation key with a message in strings.json; setup and poll failures (ConfigEntryNotReady, ConfigEntryAuthFailed, UpdateFailed) still carry English text.
+    status: done
+    comment: Every action error and every setup and poll failure (ConfigEntryNotReady, ConfigEntryAuthFailed, UpdateFailed) carries a translation key with a message in strings.json; tests/test_exception_translations.py checks the rendered sentences and scans for any raised with English text.
   icon-translations:
     status: done
     comment: icons.json sets every icon, with state icons for the cable state, connectivity, cable, charging, boost and lock entities; no entity sets an icon in Python.

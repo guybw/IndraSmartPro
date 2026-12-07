@@ -120,10 +120,17 @@ class IndraHistoryCoordinator(DataUpdateCoordinator[MonthlyHistory]):
         try:
             sessions = await self._history.async_get_sessions(last_month_start, today)
         except IndraApiError as err:
-            raise UpdateFailed(f"Error fetching charging history: {err}") from err
-        except MALFORMED_RESPONSE_ERRORS as err:
             raise UpdateFailed(
-                f"Indra sent charging history that could not be read: {err}"
+                translation_domain=DOMAIN,
+                translation_key="history_poll_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+        except MALFORMED_RESPONSE_ERRORS as err:
+            # Only the type: the message could repeat the record's contents.
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="history_poll_malformed",
+                translation_placeholders={"error_type": type(err).__name__},
             ) from err
         return MonthlyHistory(
             this_month_start=this_month_start,
