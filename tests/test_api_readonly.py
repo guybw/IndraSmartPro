@@ -5,6 +5,7 @@ Real HTTP against the local stub server in conftest.py; no live API.
 
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
 
+import aiohttp
 import pytest
 
 from custom_components.indra.api import IndraApi, IndraApiError, IndraAuthError
@@ -16,8 +17,8 @@ INTEGRATION = "3f1c2a9e-0000-4000-8000-00000000a1b1"
 INSTALLATION = "3f1c2a9e-0000-4000-8000-00000000c001"
 
 
-def _api() -> IndraApi:
-    return IndraApi("user@example.com", mobile_key="mk", jwt_token=TOKEN)
+def _api(session: aiohttp.ClientSession) -> IndraApi:
+    return IndraApi(session, "user@example.com", mobile_key="mk", jwt_token=TOKEN)
 
 
 # (call, path, body): every read-only GET with the shape the swagger promises.
@@ -53,10 +54,12 @@ READS = [
 
 
 @pytest.mark.parametrize(("call", "path", "body"), READS)
-def test_read_endpoints_return_the_parsed_body(stub, call, path, body):
+async def test_read_endpoints_return_the_parsed_body(
+    stub, call, path, body, http_session
+):
     stub.routes[("GET", path)] = (200, body)
 
-    assert call(_api()) == body
+    assert await call(_api(http_session)) == body
     assert stub.calls == [("GET", path, f"Bearer {TOKEN}")]
 
 
@@ -76,11 +79,11 @@ READ_NAMES = [
     ("call", "path", "name"),
     [(call, path, name) for (call, path, _), name in zip(READS, READ_NAMES, strict=True)],
 )
-def test_a_failed_read_names_its_endpoint(stub, call, path, name):
+async def test_a_failed_read_names_its_endpoint(stub, call, path, name, http_session):
     stub.routes[("GET", path)] = (500, {})
 
     with pytest.raises(IndraApiError) as err:
-        call(_api())
+        await call(_api(http_session))
     assert str(err.value) == f"GET {name} returned HTTP 500"
 
 
@@ -90,16 +93,18 @@ LIST_READS = [
 
 
 @pytest.mark.parametrize(("call", "path", "body"), LIST_READS)
-def test_list_endpoints_return_an_empty_list_when_there_is_nothing(stub, call, path, body):
+async def test_list_endpoints_return_an_empty_list_when_there_is_nothing(
+    stub, call, path, body, http_session
+):
     stub.routes[("GET", path)] = (204, "")
 
-    assert call(_api()) == []
+    assert await call(_api(http_session)) == []
 
 
-def test_object_endpoints_return_none_when_there_is_no_record(stub):
+async def test_object_endpoints_return_none_when_there_is_no_record(stub, http_session):
     stub.routes[("GET", f"/api/v1/devices/{DEVICE}/firmware")] = (404, "")
 
-    assert _api().get_firmware(DEVICE) is None
+    assert await _api(http_session).get_firmware(DEVICE) is None
 
 
 @pytest.mark.parametrize(
@@ -117,27 +122,33 @@ def test_object_endpoints_return_none_when_there_is_no_record(stub):
         lambda a: a.get_v2h_active_schedule("abc"),
     ],
 )
-def test_ids_that_are_not_uuids_are_refused_before_any_request(stub, call):
+async def test_ids_that_are_not_uuids_are_refused_before_any_request(
+    stub, call, http_session
+):
     with pytest.raises(ValueError):
-        call(_api())
+        await call(_api(http_session))
     assert stub.calls == []
 
 
-def test_expired_login_raises_auth_error(stub):
+async def test_expired_login_raises_auth_error(stub, http_session):
     stub.routes[("GET", "/api/vehicles")] = (401, {})
 
     with pytest.raises(IndraAuthError):
-        _api().get_vehicles()
+        await _api(http_session).get_vehicles()
 
 
-def test_server_fault_raises_api_error_rather_than_an_empty_list(stub):
+async def test_server_fault_raises_api_error_rather_than_an_empty_list(
+    stub, http_session
+):
     stub.routes[("GET", "/api/accounts")] = (500, {})
 
     with pytest.raises(IndraApiError):
-        _api().get_accounts()
+        await _api(http_session).get_accounts()
 
 
-def test_telemetry_range_puts_both_times_in_the_path_as_utc_with_z(stub):
+async def test_telemetry_range_puts_both_times_in_the_path_as_utc_with_z(
+    stub, http_session
+):
     london_summer = timezone(timedelta(hours=1))
     start = datetime(2026, 7, 1, 1, 0, 0, 123456, tzinfo=london_summer)
     end = datetime(2026, 7, 1, 12, 30, tzinfo=UTC)
@@ -145,15 +156,15 @@ def test_telemetry_range_puts_both_times_in_the_path_as_utc_with_z(stub):
     samples = [{"time": "2026-07-01T00:00:00Z", "data": {"powerToEv": 0}}]
     stub.routes[("GET", path)] = (200, samples)
 
-    assert _api().get_device_telemetry_range(DEVICE, start, end) == samples
+    assert await _api(http_session).get_device_telemetry_range(DEVICE, start, end) == samples
 
 
-def test_telemetry_range_with_no_samples_is_an_empty_list(stub):
+async def test_telemetry_range_with_no_samples_is_an_empty_list(stub, http_session):
     start = datetime(2026, 7, 1, tzinfo=UTC)
     path = f"/api/telemetry/devices/{DEVICE}/2026-07-01T00:00:00Z/2026-07-01T00:00:00Z"
     stub.routes[("GET", path)] = (204, "")
 
-    assert _api().get_device_telemetry_range(DEVICE, start, start) == []
+    assert await _api(http_session).get_device_telemetry_range(DEVICE, start, start) == []
 
 
 class _ZoneWithoutOffset(tzinfo):
@@ -176,14 +187,18 @@ NAIVE = "telemetry times must be timezone-aware"
     ],
     ids=["naive start", "naive end", "zone without offset", "start after end"],
 )
-def test_telemetry_range_refuses_naive_or_reversed_times(stub, start, end, message):
+async def test_telemetry_range_refuses_naive_or_reversed_times(
+    stub, start, end, message, http_session
+):
     with pytest.raises(ValueError) as err:
-        _api().get_device_telemetry_range(DEVICE, start, end)
+        await _api(http_session).get_device_telemetry_range(DEVICE, start, end)
     assert (str(err.value), stub.calls) == (message, [])
 
 
-def test_telemetry_range_refuses_a_device_id_that_is_not_a_uuid(stub):
+async def test_telemetry_range_refuses_a_device_id_that_is_not_a_uuid(
+    stub, http_session
+):
     moment = datetime(2026, 7, 1, tzinfo=UTC)
 
     with pytest.raises(ValueError):
-        _api().get_device_telemetry_range("../x", moment, moment)
+        await _api(http_session).get_device_telemetry_range("../x", moment, moment)

@@ -6,7 +6,7 @@ a charger by its Home Assistant device, finds that charger's session in
 progress, and sends the command for it.
 """
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Any
 
@@ -42,7 +42,7 @@ INTERRUPT_SCHEMA = DEVICE_SCHEMA.extend(
     }
 )
 
-type SessionCommand = Callable[[IndraApi, str], bool]
+type SessionCommand = Callable[[IndraApi, str], Awaitable[bool]]
 
 
 @callback
@@ -75,7 +75,7 @@ async def _async_interrupt(call: ServiceCall) -> None:
     limit: float | None = call.data.get(ATTR_LIMIT)
     _validate_limit(mode, limit)
 
-    def interrupt(api: IndraApi, session_uid: str) -> bool:
+    def interrupt(api: IndraApi, session_uid: str) -> Awaitable[bool]:
         return api.interrupt_transaction(session_uid, mode, limit)
 
     await _async_run_session_command(call, interrupt)
@@ -103,7 +103,7 @@ async def _async_run_session_command(call: ServiceCall, command: SessionCommand)
     entry, device_uid = _resolve_charger(hass, call.data[ATTR_DEVICE_ID])
     api = entry.runtime_data.coordinator.api
     session_uid = await _async_call_api(
-        hass, entry, partial(_active_session_uid, api, device_uid)
+        hass, entry, partial(_async_active_session_uid, api, device_uid)
     )
     if session_uid is None:
         raise ServiceValidationError(
@@ -144,26 +144,26 @@ def _indra_device_uid(device: dr.DeviceEntry | None) -> str | None:
     )
 
 
-def _active_session_uid(api: IndraApi, device_uid: str) -> str | None:
+async def _async_active_session_uid(api: IndraApi, device_uid: str) -> str | None:
     """The id of the session in progress on ``device_uid``, if there is one."""
     wanted = device_uid.lower()
-    for session in api.get_active_transactions():
+    for session in await api.get_active_transactions():
         if str(session.get("deviceUid") or "").lower() == wanted and session.get("id"):
             return session["id"]
     return None
 
 
 async def _async_call_api(
-    hass: HomeAssistant, entry: IndraConfigEntry, job: Callable[[], Any]
+    hass: HomeAssistant, entry: IndraConfigEntry, job: Callable[[], Awaitable[Any]]
 ) -> Any:
-    """Run a blocking API call, turning its failures into action errors.
+    """Make an API call, turning its failures into action errors.
 
     A login Indra still rejects after a token refresh starts the reauth
     flow, as a failed poll would. A ValueError means the API sent an id the
     client refused to put in a URL.
     """
     try:
-        return await async_run_with_token_refresh(hass, entry, job)
+        return await async_run_with_token_refresh(entry, job)
     except IndraAuthError as err:
         entry.async_start_reauth(hass)
         raise HomeAssistantError(
@@ -176,15 +176,15 @@ async def _async_call_api(
 
 
 async def async_run_with_token_refresh(
-    hass: HomeAssistant, entry: IndraConfigEntry, job: Callable[[], Any]
+    entry: IndraConfigEntry, job: Callable[[], Awaitable[Any]]
 ) -> Any:
     """Run ``job``; if Indra rejects the token, renew it once and run it again.
 
     A rejected request did nothing on the charger, so sending it again is safe.
     """
     try:
-        return await hass.async_add_executor_job(job)
+        return await job()
     except IndraAuthError:
         if not await entry.runtime_data.coordinator.async_refresh_rejected_token():
             raise
-    return await hass.async_add_executor_job(job)
+    return await job()

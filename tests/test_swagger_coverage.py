@@ -14,8 +14,8 @@ class Api:
     def get_devices(self):
         return self._request("GET", f"{API_URL}/api/devices", "devices")
 
-    def start_boost(self, device_uid):
-        return self._command("POST", f"{API_URL}/api/command/boost/start/{device_uid}", "b", (200,))
+    async def start_boost(self, device_uid):
+        return await self._command("POST", f"{API_URL}/api/command/boost/start/{device_uid}", "b", (200,))
 
     def request_magic_link(self):
         url = f"{API_URL}/api/user/check/{self.email}/{self.mobile_key}/1"
@@ -31,8 +31,8 @@ class Api:
         """/api/reports/daily is not a call: docstrings are ignored."""
         return self._get_json(f"/api/reports/monthly/{year}/{_m(1)}", "monthly")
 
-    def get_suppliers(self):
-        return self._get_json("/api/suppliers", "suppliers")
+    async def get_suppliers(self):
+        return await self._get_json("/api/suppliers", "suppliers")
 '''
 
 SWAGGER = {

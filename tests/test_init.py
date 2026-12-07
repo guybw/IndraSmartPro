@@ -1,10 +1,13 @@
 """Tests for setup, polling failures and recovery."""
 
+from unittest.mock import patch
+
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from custom_components.indra.api import IndraApiError, IndraAuthError
+from custom_components.indra.api import IndraApi, IndraApiError, IndraAuthError
 from custom_components.indra.const import DOMAIN
 from custom_components.indra.coordinator import IndraDataUpdateCoordinator
 from custom_components.indra.data import IndraRuntimeData
@@ -41,6 +44,16 @@ async def test_coordinator_lives_in_entry_runtime_data(
         assert isinstance(config_entry.runtime_data.coordinator, IndraDataUpdateCoordinator)
         assert isinstance(config_entry.runtime_data.history, SessionHistory)
         assert DOMAIN not in hass.data
+
+
+async def test_the_client_uses_home_assistants_shared_web_session(
+    hass: HomeAssistant, config_entry
+) -> None:
+    """Connections are pooled with the rest of Home Assistant, not opened per client."""
+    with mock_api(), patch("custom_components.indra.IndraApi", wraps=IndraApi) as client:
+        await _setup(hass, config_entry)
+
+    assert client.call_args.args[0] is async_get_clientsession(hass)
 
 
 async def test_unreachable_api_at_startup_retries(hass: HomeAssistant, config_entry) -> None:

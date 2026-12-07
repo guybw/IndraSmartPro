@@ -4,10 +4,12 @@ import json
 import os
 import threading
 import time
+from collections.abc import AsyncIterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from unittest.mock import PropertyMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
+import aiohttp
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -170,3 +172,40 @@ def stub(socket_enabled, monkeypatch):
     server.shutdown()
     server.server_close()
     thread.join()
+
+
+@pytest.fixture
+async def http_session() -> AsyncIterator[aiohttp.ClientSession]:
+    """A real aiohttp session, for API tests that talk to a local server.
+
+    In Home Assistant the client is handed the shared session; here each
+    test gets its own, closed when the test ends.
+    """
+    async with aiohttp.ClientSession() as session:
+        yield session
+
+
+def offline_session() -> MagicMock:
+    """A session for a client whose network calls are mocked or never made."""
+    return MagicMock(spec=aiohttp.ClientSession)
+
+
+def request_timeout() -> aiohttp.ClientTimeout:
+    """The timeout the client should pass with every request."""
+    return aiohttp.ClientTimeout(total=api_module.REQUEST_TIMEOUT)
+
+
+class RecordingSession:
+    """Wraps a session's ``request`` and records the timeout of every call.
+
+    It offers nothing else, so a client method that used ``get`` or ``post``
+    instead of going through ``request`` fails with AttributeError.
+    """
+
+    def __init__(self, session: aiohttp.ClientSession) -> None:
+        self._session = session
+        self.timeouts: list[aiohttp.ClientTimeout | None] = []
+
+    def request(self, method: str, url: str, **kwargs):
+        self.timeouts.append(kwargs.get("timeout"))
+        return self._session.request(method, url, **kwargs)

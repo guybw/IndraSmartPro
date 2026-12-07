@@ -165,7 +165,7 @@ def implemented_endpoints(api_source: str) -> dict[tuple[str, str], str]:
     """Map (verb, normalised path) to the client method that calls it."""
     found: dict[tuple[str, str], str] = {}
     for function in ast.walk(ast.parse(api_source)):
-        if not isinstance(function, ast.FunctionDef):
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         nodes = list(ast.walk(function))
         paths = [p for n in nodes if isinstance(n, ast.JoinedStr) and (p := _url_path(n))]

@@ -4,7 +4,7 @@ import base64
 import json
 import logging
 from datetime import timedelta
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -19,7 +19,7 @@ from custom_components.indra.const import (
     TOKEN_REFRESH_RETRY,
 )
 
-from .conftest import mock_api
+from .conftest import mock_api, offline_session
 
 
 def make_jwt(expires_in: timedelta) -> str:
@@ -48,13 +48,13 @@ async def _setup(hass: HomeAssistant, entry, token: str) -> None:
 
 def test_token_expiry_reads_exp_claim() -> None:
     token = make_jwt(timedelta(days=21))
-    expiry = IndraApi("user@example.com", jwt_token=token).token_expiry()
+    expiry = IndraApi(offline_session(), "user@example.com", jwt_token=token).token_expiry()
     assert abs((expiry - dt_util.utcnow()) - timedelta(days=21)) < timedelta(seconds=5)
 
 
 def test_token_expiry_unreadable() -> None:
     for token in (None, "x" * 64, "a.b.c", "a.e30.c"):  # e30 = "{}"
-        assert IndraApi("user@example.com", jwt_token=token).token_expiry() is None
+        assert IndraApi(offline_session(), "user@example.com", jwt_token=token).token_expiry() is None
 
 
 async def test_token_far_from_expiry_is_left_alone(hass: HomeAssistant, config_entry) -> None:
@@ -92,11 +92,11 @@ async def test_refresh_that_does_not_extend_is_flagged(
     assert "doesn't expire later" in caplog.text
 
 
-def test_refused_refresh_logs_status(caplog: pytest.LogCaptureFixture) -> None:
-    api = IndraApi("user@example.com", "k", make_jwt(timedelta(days=3)))
+async def test_refused_refresh_logs_status(caplog: pytest.LogCaptureFixture) -> None:
+    api = IndraApi(offline_session(), "user@example.com", "k", make_jwt(timedelta(days=3)))
     response = MagicMock(status_code=401, text="Unauthorized")
-    with patch.object(api, "_request", return_value=response):
-        assert api.refresh_token() is False
+    with patch.object(api, "_request", AsyncMock(return_value=response)):
+        assert await api.refresh_token() is False
     assert "HTTP 401: Unauthorized" in caplog.text
 
 

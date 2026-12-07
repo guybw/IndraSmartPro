@@ -252,9 +252,7 @@ class SessionHistory:
         first, last = start - INDEX_DATE_MARGIN, end + INDEX_DATE_MARGIN
         ids: dict[str, None] = {}
         for year, month in _months_between(first, last):
-            index = await self._hass.async_add_executor_job(
-                self._api.get_transaction_index, year, month
-            )
+            index = await self._api.get_transaction_index(year, month)
             for entry in index:
                 entry = _as_mapping(entry, "index entry")
                 listed = _index_date(entry)
@@ -264,9 +262,7 @@ class SessionHistory:
 
     async def _async_fetch(self, session_id: str) -> ChargingSession | None:
         """Fetch one session, caching it if it is final."""
-        raw = await self._hass.async_add_executor_job(
-            self._api.get_transaction, session_id
-        )
+        raw = await self._api.get_transaction(session_id)
         if raw is None:
             _LOGGER.debug("Session %s is listed but has no record; skipping", session_id)
             return None

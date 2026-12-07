@@ -8,6 +8,7 @@ from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from custom_components.indra import config_flow
 from custom_components.indra.api import IndraApi, IndraApiError, IndraAuthError
@@ -81,6 +82,13 @@ async def test_user_flow_creates_entry(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"]["email"] == fixtures.EMAIL
     assert result["data"][CONF_JWT_TOKEN] == NEW_TOKEN
+
+
+async def test_login_uses_home_assistants_shared_web_session(hass: HomeAssistant) -> None:
+    with login(), patch.object(config_flow, "IndraApi", wraps=IndraApi) as client:
+        await _submit_email(hass)
+
+    assert client.call_args.args[0] is async_get_clientsession(hass)
 
 
 async def test_user_flow_cannot_connect(hass: HomeAssistant) -> None:

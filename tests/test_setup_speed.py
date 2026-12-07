@@ -1,7 +1,6 @@
 """Tests that setup does not wait on slow, independent Indra calls."""
 
 import asyncio
-import threading
 from unittest.mock import patch
 
 from homeassistant.config_entries import ConfigEntryState
@@ -62,7 +61,7 @@ async def test_per_device_calls_are_made_at_the_same_time(
     hass: HomeAssistant, config_entry
 ) -> None:
     """Each call waits until every other has started, so a sequential poll fails."""
-    barrier = threading.Barrier(len(PER_DEVICE_ANSWERS), timeout=BARRIER_TIMEOUT_SECONDS)
+    barrier = asyncio.Barrier(len(PER_DEVICE_ANSWERS))
     overrides = {
         name: {"new": _answer_after(barrier, answer)}
         for name, answer in PER_DEVICE_ANSWERS.items()
@@ -75,15 +74,15 @@ async def test_per_device_calls_are_made_at_the_same_time(
     assert config_entry.state is ConfigEntryState.LOADED
 
 
-def _answer_after(barrier: threading.Barrier, answer):
+def _answer_after(barrier: asyncio.Barrier, answer):
     """An IndraApi method returning ``answer`` once every barrier party has started.
 
-    A plain function, not a Mock: the test harness runs a Mock passed to
-    async_add_executor_job inline on the event loop, which would hide the overlap.
+    A call made on its own times out at the barrier, which fails the setup.
     """
 
-    def call(self, *args):
-        barrier.wait()
+    async def call(self, *args):
+        async with asyncio.timeout(BARRIER_TIMEOUT_SECONDS):
+            await barrier.wait()
         return answer
 
     return call

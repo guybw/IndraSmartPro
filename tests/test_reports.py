@@ -16,7 +16,7 @@ from custom_components.indra.reports import (
     report_energy_kwh,
 )
 
-from .conftest import mock_api
+from .conftest import mock_api, offline_session
 from .session_fakes import utc
 
 NOW = utc(2026, 12, 6, 12, 0)
@@ -61,7 +61,7 @@ async def frozen(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> HomeAss
 
 
 def _reports(hass: HomeAssistant) -> EnergyReports:
-    api = IndraApi(email="x@example.invalid", jwt_token="t")
+    api = IndraApi(offline_session(), "x@example.invalid", jwt_token="t")
     return EnergyReports(hass, api, Store(hass, STORAGE_VERSION, STORAGE_KEY))
 
 

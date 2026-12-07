@@ -112,13 +112,11 @@ class EnergyReports:
 
     async def async_monthly_energy(self, month_start: date) -> float | None:
         """Report energy for the month starting ``month_start``."""
-        raw = await self._hass.async_add_executor_job(
-            self._api.get_monthly_report, month_start.year, month_start.month
-        )
+        raw = await self._api.get_monthly_report(month_start.year, month_start.month)
         return report_energy_kwh(raw)
 
     async def _async_fetch_day(self, day: date) -> float | None:
-        raw = await self._hass.async_add_executor_job(self._api.get_daily_report, day)
+        raw = await self._api.get_daily_report(day)
         return report_energy_kwh(raw)
 
     async def _async_load(self) -> dict[str, float | None]:

@@ -1,11 +1,11 @@
 """Tests for how the coordinator treats failures while polling."""
 
+import json
 import logging
 from copy import deepcopy
 from datetime import timedelta
 
 import pytest
-import requests
 from homeassistant import config_entries
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
@@ -28,7 +28,7 @@ async def _setup(hass: HomeAssistant, entry) -> None:
 @pytest.mark.parametrize(
     "error",
     [
-        requests.exceptions.JSONDecodeError("Expecting value", "<html>", 0),
+        json.JSONDecodeError("Expecting value", "<html>", 0),
         AttributeError("'str' object has no attribute 'get'"),
     ],
     ids=["body-not-json", "unexpected-shape"],

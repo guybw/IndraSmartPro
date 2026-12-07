@@ -10,7 +10,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-from custom_components.indra.api import IndraApiError
+from custom_components.indra.api import IndraApi, IndraApiError
 from custom_components.indra.sessions import (
     SESSION_FINAL_AFTER,
     STORAGE_KEY,
@@ -252,8 +252,13 @@ class FakeIndex:
         return self.records.get(session_id)
 
 
+def _client() -> MagicMock:
+    """A stand-in IndraApi whose async methods are awaitable mocks."""
+    return MagicMock(spec=IndraApi)
+
+
 def _api(fake: FakeIndex) -> MagicMock:
-    api = MagicMock()
+    api = _client()
     api.get_transaction_index.side_effect = fake.index
     api.get_transaction.side_effect = fake.transaction
     return api
@@ -369,7 +374,7 @@ async def test_index_entries_far_outside_the_range_are_not_fetched(london) -> No
 
 
 async def test_api_errors_propagate(london) -> None:
-    api = MagicMock()
+    api = _client()
     api.get_transaction_index.side_effect = IndraApiError("timed out")
 
     with pytest.raises(IndraApiError):
@@ -378,7 +383,7 @@ async def test_api_errors_propagate(london) -> None:
 
 async def test_a_backwards_range_is_refused(london) -> None:
     with pytest.raises(ValueError, match="^start date is after end date$"):
-        await _history(london, MagicMock()).async_get_sessions(
+        await _history(london, _client()).async_get_sessions(
             date(2026, 2, 28), date(2026, 2, 1)
         )
 
@@ -412,7 +417,7 @@ async def test_a_range_across_new_year_reads_both_years_indexes(london) -> None:
 
 
 async def test_an_index_entry_that_is_not_an_object_is_refused(london) -> None:
-    api = MagicMock()
+    api = _client()
     api.get_transaction_index.return_value = ["not an entry"]
 
     with pytest.raises(ValueError, match="^index entry is not an object$"):

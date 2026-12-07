@@ -6,6 +6,7 @@ from homeassistant.const import CONF_EMAIL, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
@@ -44,8 +45,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: IndraConfigEntry) -> bool:
     """Set up Indra EV Charger from a config entry."""
-    # Create API client
     api = IndraApi(
+        async_get_clientsession(hass),
         email=entry.data[CONF_EMAIL],
         mobile_key=entry.data[CONF_MOBILE_KEY],
         jwt_token=entry.data[CONF_JWT_TOKEN],
@@ -54,11 +55,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: IndraConfigEntry) -> boo
     # Validate token, refresh if needed. If the API can't be reached,
     # let Home Assistant retry the setup later.
     try:
-        valid = await hass.async_add_executor_job(api.validate_token)
+        valid = await api.validate_token()
         refreshed = False
         if not valid:
             _LOGGER.info("Token invalid, attempting refresh")
-            refreshed = await hass.async_add_executor_job(api.refresh_token)
+            refreshed = await api.refresh_token()
     except IndraApiError as err:
         raise ConfigEntryNotReady(
             translation_domain=DOMAIN,

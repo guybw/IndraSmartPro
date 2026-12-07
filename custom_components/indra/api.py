@@ -5,10 +5,11 @@ import json
 import logging
 import math
 import uuid
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Any
 
-import requests
+import aiohttp
 
 from .const import API_URL, REQUEST_TIMEOUT
 
@@ -16,6 +17,12 @@ _LOGGER = logging.getLogger(__name__)
 
 
 _NOT_FOUND_STATUSES = (204, 404)
+
+_BASE_HEADERS = {
+    "User-Agent": "HomeAssistant/IndraIntegration",
+    "Accept": "application/json",
+    "Content-Type": "application/json",
+}
 
 
 def _uid(value: str) -> str:
@@ -40,54 +47,84 @@ class IndraAuthError(IndraApiError):
     """Exception for authentication errors."""
 
 
+@dataclass(frozen=True)
+class _Response:
+    """The status and body of an answered request.
+
+    The body is read before the connection goes back to the pool, so it can
+    be inspected after the request has finished.
+    """
+
+    status_code: int
+    text: str
+
+    def json(self) -> Any:
+        """The body parsed as JSON; a body that is not JSON raises ValueError."""
+        return json.loads(self.text)
+
+
 class IndraApi:
     """Indra EV Charger API client."""
 
-    def __init__(self, email: str, mobile_key: str = None, jwt_token: str = None):
-        """Initialize the API client."""
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        email: str,
+        mobile_key: str | None = None,
+        jwt_token: str | None = None,
+    ) -> None:
+        """Initialize the API client on ``session``, which the caller owns."""
+        self._session = session
         self.email = email
         self.mobile_key = mobile_key or str(uuid.uuid4())
         self.jwt_token = jwt_token
-        self._session = requests.Session()
-        self._session.headers.update({
-            "User-Agent": "HomeAssistant/IndraIntegration",
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-        })
-        if jwt_token:
-            self._session.headers["Authorization"] = f"Bearer {jwt_token}"
 
-    def _request(
+    def _headers(self) -> dict[str, str]:
+        """Headers for the next request, with the current token if there is one."""
+        if not self.jwt_token:
+            return dict(_BASE_HEADERS)
+        return {**_BASE_HEADERS, "Authorization": f"Bearer {self.jwt_token}"}
+
+    async def _request(
         self,
         method: str,
         url: str,
         name: str,
         params: dict[str, str] | None = None,
         json_body: dict[str, Any] | None = None,
-    ) -> requests.Response:
-        """Send a request with a timeout.
+    ) -> _Response:
+        """Send a request with a timeout and read the whole answer.
 
-        Without a timeout a request that never gets an answer blocks its
-        executor thread, and with it the coordinator update, for good.
-        Network errors and timeouts are raised as IndraApiError.
+        Without a timeout a request that never gets an answer stalls the
+        coordinator update for good. Network errors and timeouts are raised
+        as IndraApiError.
 
         ``name`` identifies the endpoint in error messages. The URL is left
         out on purpose: some URLs carry the account email and mobile key
-        (the two halves of the magic link login), and requests' own error
-        text repeats the URL, so only the error type is kept.
+        (the two halves of the magic link login), and aiohttp's own error
+        text repeats the host, so only the error type is kept.
 
         ``json_body``, when given, is sent as the JSON request body.
         """
         try:
-            return self._session.request(
-                method, url, params=params, json=json_body, timeout=REQUEST_TIMEOUT
-            )
-        except requests.RequestException as err:
+            async with self._session.request(
+                method,
+                url,
+                params=params,
+                json=json_body,
+                headers=self._headers(),
+                timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT),
+            ) as response:
+                # errors="replace": a garbled body should fail as "not JSON"
+                # where JSON is expected, not as a decoding error here.
+                body = await response.text(errors="replace")
+                return _Response(response.status, body)
+        except (aiohttp.ClientError, TimeoutError) as err:
             raise IndraApiError(
                 f"{method} {name} failed: {type(err).__name__}"
             ) from None
 
-    def _get_json(
+    async def _get_json(
         self, path: str, name: str, params: dict[str, str] | None = None
     ) -> Any | None:
         """GET a JSON resource, raising on any failure except "not there".
@@ -97,7 +134,7 @@ class IndraApi:
         anything else raises IndraApiError, so a server fault is never
         mistaken for an empty history.
         """
-        response = self._request("GET", f"{API_URL}{path}", name, params)
+        response = await self._request("GET", f"{API_URL}{path}", name, params)
         if response.status_code in _NOT_FOUND_STATUSES:
             return None
         if response.status_code == 401:
@@ -109,7 +146,7 @@ class IndraApi:
         except ValueError:
             raise IndraApiError(f"GET {name} returned a body that is not JSON") from None
 
-    def _command(
+    async def _command(
         self, method: str, url: str, name: str, ok_statuses: tuple[int, ...]
     ) -> bool:
         """Send a command. Returns False if Indra refuses it.
@@ -118,30 +155,29 @@ class IndraApi:
         not answered raises IndraApiError, so the caller can tell both from a
         refusal: after a timeout the charger may have carried it out.
         """
-        response = self._request(method, url, name)
+        response = await self._request(method, url, name)
         if response.status_code == 401:
             raise IndraAuthError("Authentication failed")
         return response.status_code in ok_statuses
 
-    def request_magic_link(self) -> str:
+    async def request_magic_link(self) -> str:
         """Request a magic link email. Returns hash for token polling."""
         url = f"{API_URL}/api/user/check/{self.email}/{self.mobile_key}/1"
-        response = self._request("GET", url, "magic_link")
+        response = await self._request("GET", url, "magic_link")
 
         if response.status_code == 200:
             return response.text.strip().strip('"')
         raise IndraApiError(f"Failed to request magic link: {response.status_code}")
 
-    def get_token(self, hash_val: str) -> str | None:
+    async def get_token(self, hash_val: str) -> str | None:
         """Poll for JWT token after magic link verification."""
         url = f"{API_URL}/api/user/token/{self.email}/{self.mobile_key}/{hash_val}/1"
-        response = self._request("GET", url, "token")
+        response = await self._request("GET", url, "token")
 
         if response.status_code == 200:
             token = response.text.strip().strip('"')
             if len(token) > 50:
                 self.jwt_token = token
-                self._session.headers["Authorization"] = f"Bearer {token}"
                 return token
         return None
 
@@ -161,22 +197,21 @@ class IndraApi:
         except (IndexError, KeyError, TypeError, ValueError):
             return None
 
-    def validate_token(self) -> bool:
+    async def validate_token(self) -> bool:
         """Check if the current token is valid."""
         if not self.jwt_token:
             return False
 
-        response = self._request("GET", f"{API_URL}/api/authorize/validate", "validate_token")
+        response = await self._request("GET", f"{API_URL}/api/authorize/validate", "validate_token")
         return response.status_code == 200
 
-    def refresh_token(self) -> bool:
+    async def refresh_token(self) -> bool:
         """Refresh the JWT token."""
-        response = self._request("GET", f"{API_URL}/api/authorize/refresh", "refresh_token")
+        response = await self._request("GET", f"{API_URL}/api/authorize/refresh", "refresh_token")
         if response.status_code == 200:
             token = response.text.strip().strip('"')
             if len(token) > 50:
                 self.jwt_token = token
-                self._session.headers["Authorization"] = f"Bearer {token}"
                 return True
         _LOGGER.warning(
             "Token refresh returned HTTP %s: %.200s",
@@ -185,65 +220,65 @@ class IndraApi:
         )
         return False
 
-    def get_devices(self) -> list[dict[str, Any]]:
+    async def get_devices(self) -> list[dict[str, Any]]:
         """Get list of devices."""
-        response = self._request("GET", f"{API_URL}/api/devices", "devices")
+        response = await self._request("GET", f"{API_URL}/api/devices", "devices")
         if response.status_code == 200:
             return response.json()
         elif response.status_code == 401:
             raise IndraAuthError("Authentication failed")
         raise IndraApiError(f"Failed to get devices: {response.status_code}")
 
-    def get_device_properties(self, device_uid: str) -> dict[str, Any]:
+    async def get_device_properties(self, device_uid: str) -> dict[str, Any]:
         """Get device properties/status."""
-        response = self._request("GET", f"{API_URL}/api/command/properties/{device_uid}", "device_properties")
+        response = await self._request("GET", f"{API_URL}/api/command/properties/{device_uid}", "device_properties")
         if response.status_code == 200:
             return response.json()
         elif response.status_code == 401:
             raise IndraAuthError("Authentication failed")
         return {}
 
-    def get_telemetry(self, location_uid: str) -> dict[str, Any]:
+    async def get_telemetry(self, location_uid: str) -> dict[str, Any]:
         """Get latest telemetry data."""
-        response = self._request(
+        response = await self._request(
             "GET", f"{API_URL}/api/v1/installations/{location_uid}/telemetry/latest", "telemetry"
         )
         if response.status_code == 200:
             return response.json()
         return {}
 
-    def start_boost(self, device_uid: str) -> bool:
+    async def start_boost(self, device_uid: str) -> bool:
         """Start boost charging."""
-        return self._command("POST", f"{API_URL}/api/command/boost/start/{device_uid}", "boost_start", (200, 202))
+        return await self._command("POST", f"{API_URL}/api/command/boost/start/{device_uid}", "boost_start", (200, 202))
 
-    def stop_boost(self, device_uid: str) -> bool:
+    async def stop_boost(self, device_uid: str) -> bool:
         """Stop boost charging."""
-        return self._command("POST", f"{API_URL}/api/command/boost/stop/{device_uid}", "boost_stop", (200, 202))
+        return await self._command("POST", f"{API_URL}/api/command/boost/stop/{device_uid}", "boost_stop", (200, 202))
 
-    def enable_solar(self, device_uid: str) -> bool:
+    async def enable_solar(self, device_uid: str) -> bool:
         """Enable solar matching."""
-        return self._command("PUT", f"{API_URL}/api/devices/{device_uid}/solar/enable", "solar_enable", (200,))
+        return await self._command("PUT", f"{API_URL}/api/devices/{device_uid}/solar/enable", "solar_enable", (200,))
 
-    def disable_solar(self, device_uid: str) -> bool:
+    async def disable_solar(self, device_uid: str) -> bool:
         """Disable solar matching."""
-        return self._command("PUT", f"{API_URL}/api/devices/{device_uid}/solar/disable", "solar_disable", (200,))
+        return await self._command("PUT", f"{API_URL}/api/devices/{device_uid}/solar/disable", "solar_disable", (200,))
 
-    def get_solar_status(self, device_uid: str) -> dict[str, Any]:
+    async def get_solar_status(self, device_uid: str) -> dict[str, Any]:
         """Get solar status."""
-        response = self._request("GET", f"{API_URL}/api/devices/{device_uid}/solar", "solar_status")
+        response = await self._request("GET", f"{API_URL}/api/devices/{device_uid}/solar", "solar_status")
         if response.status_code == 200:
             return response.json()
         return {}
 
-    def lock_charger(self, device_uid: str) -> bool:
+    async def lock_charger(self, device_uid: str) -> bool:
         """Lock the charger."""
         # Note: Lock endpoint doesn't have /api/ prefix
-        return self._command("PUT", f"{API_URL}/lock/{device_uid}", "lock", (200,))
+        return await self._command("PUT", f"{API_URL}/lock/{device_uid}", "lock", (200,))
 
-    def unlock_charger(self, device_uid: str) -> bool:
+    async def unlock_charger(self, device_uid: str) -> bool:
         """Unlock the charger."""
         # Note: Unlock endpoint doesn't have /api/ prefix
-        return self._command("PUT", f"{API_URL}/unlock/{device_uid}", "unlock", (200,))
+        return await self._command("PUT", f"{API_URL}/unlock/{device_uid}", "unlock", (200,))
 
     # -- commands on the charging session in progress ---------------------------
 
@@ -253,17 +288,17 @@ class IndraApi:
     INTERRUPT_MODES_WITH_LIMIT = frozenset({"charge", "discharge"})
     _SESSION_COMMAND_OK_STATUSES = (200, 202)
 
-    def pause_transaction(self, transaction_uid: str) -> bool:
+    async def pause_transaction(self, transaction_uid: str) -> bool:
         """Pause a charging session. True if the API accepted the command."""
         url = f"{API_URL}/api/transactions/{_uid(transaction_uid)}/pause"
-        return self._session_command("POST", url, "pause_transaction")
+        return await self._session_command("POST", url, "pause_transaction")
 
-    def resume_transaction(self, transaction_uid: str) -> bool:
+    async def resume_transaction(self, transaction_uid: str) -> bool:
         """Resume a paused charging session. True if the API accepted it."""
         url = f"{API_URL}/api/transactions/{_uid(transaction_uid)}/resume"
-        return self._session_command("POST", url, "resume_transaction")
+        return await self._session_command("POST", url, "resume_transaction")
 
-    def interrupt_transaction(
+    async def interrupt_transaction(
         self, transaction_uid: str, mode: str, limit: float | None = None
     ) -> bool:
         """Switch a charging session to another mode until cleared.
@@ -286,7 +321,7 @@ class IndraApi:
             "clear": ("POST", f"{API_URL}/api/transactions/{uid}/interrupt/clear"),
         }
         method, url = routes[mode]
-        return self._session_command(method, url, f"interrupt_{mode}", body)
+        return await self._session_command(method, url, f"interrupt_{mode}", body)
 
     @classmethod
     def _interrupt_body(cls, mode: str, limit: float | None) -> dict[str, float] | None:
@@ -300,7 +335,7 @@ class IndraApi:
             raise ValueError(f"Interrupt mode {mode!r} needs a positive limit in amps")
         return {"limitAmps": float(limit)}
 
-    def _session_command(
+    async def _session_command(
         self, method: str, url: str, name: str, body: dict[str, Any] | None = None
     ) -> bool:
         """Send a session command: True on 200/202, False if refused or unsent.
@@ -308,7 +343,7 @@ class IndraApi:
         As with the charger switches' commands, a 401 raises IndraAuthError.
         """
         try:
-            response = self._request(method, url, name, json_body=body)
+            response = await self._request(method, url, name, json_body=body)
         except IndraApiError as err:
             _LOGGER.warning("%s", err)
             return False
@@ -316,25 +351,25 @@ class IndraApi:
             raise IndraAuthError("Authentication failed")
         return response.status_code in self._SESSION_COMMAND_OK_STATUSES
 
-    def get_schedules(self) -> list[dict[str, Any]]:
+    async def get_schedules(self) -> list[dict[str, Any]]:
         """Get charging schedules."""
-        response = self._request("GET", f"{API_URL}/api/schedules", "schedules")
+        response = await self._request("GET", f"{API_URL}/api/schedules", "schedules")
         if response.status_code == 200:
             return response.json()
         return []
 
-    def get_device_telemetry(self, device_uid: str) -> dict[str, Any]:
+    async def get_device_telemetry(self, device_uid: str) -> dict[str, Any]:
         """Get device telemetry data (power, current, voltage, etc.)."""
-        response = self._request(
+        response = await self._request(
             "GET", f"{API_URL}/api/telemetry/devices/{device_uid}/latest", "device_telemetry"
         )
         if response.status_code == 200:
             return response.json()
         return {}
 
-    def get_current_transaction(self, device_uid: str) -> dict[str, Any] | None:
+    async def get_current_transaction(self, device_uid: str) -> dict[str, Any] | None:
         """Get the current/most recent charging transaction."""
-        response = self._request("GET", f"{API_URL}/api/reports/transactions/latest", "transactions")
+        response = await self._request("GET", f"{API_URL}/api/reports/transactions/latest", "transactions")
         if response.status_code == 200:
             transactions = response.json()
             # Find transaction for this device that's still active (no end time or recent)
@@ -345,240 +380,240 @@ class IndraApi:
 
     # -- charging history and reports (read-only) ----------------------------
 
-    def get_transaction_index(
+    async def get_transaction_index(
         self, year: int, month: int, vehicle_uid: str | None = None
     ) -> list[dict[str, Any]]:
         """List the sessions started in a month: ``[{id, localStartDate}]``."""
         date(year, month, 1)  # raises ValueError for an impossible month
-        result = self._get_json(
+        result = await self._get_json(
             f"/api/reports/transactions/index/{year}/{month}",
             "transaction_index",
             _optional_query("vehicleUId", vehicle_uid),
         )
         return result or []
 
-    def get_transaction(self, transaction_id: str) -> dict[str, Any] | None:
+    async def get_transaction(self, transaction_id: str) -> dict[str, Any] | None:
         """One session: start, end, totals, subTotals, chargeOwner, events."""
-        return self._get_json(
+        return await self._get_json(
             f"/api/reports/transactions/{_uid(transaction_id)}", "transaction"
         )
 
-    def get_transaction_telemetry(self, transaction_id: str) -> list[dict[str, Any]]:
+    async def get_transaction_telemetry(self, transaction_id: str) -> list[dict[str, Any]]:
         """Power samples for one session: ``[{time, powerKw, tariffRateType}]``."""
-        result = self._get_json(
+        result = await self._get_json(
             f"/api/reports/transactions/{_uid(transaction_id)}/telemetry",
             "transaction_telemetry",
         )
         return result or []
 
-    def get_daily_report(self, day: date) -> dict[str, Any] | None:
+    async def get_daily_report(self, day: date) -> dict[str, Any] | None:
         """Energy totals for one day."""
-        return self._get_json(
+        return await self._get_json(
             f"/api/reports/daily/{day.year}/{day.month}/{day.day}", "daily_report"
         )
 
-    def get_weekly_report(self, year: int, week: int) -> dict[str, Any] | None:
+    async def get_weekly_report(self, year: int, week: int) -> dict[str, Any] | None:
         """Energy totals for an ISO week, with a report per day."""
         date.fromisocalendar(year, week, 1)  # raises ValueError for a bad week
-        return self._get_json(f"/api/reports/weekly/{year}/{week}", "weekly_report")
+        return await self._get_json(f"/api/reports/weekly/{year}/{week}", "weekly_report")
 
-    def get_monthly_report(self, year: int, month: int) -> dict[str, Any] | None:
+    async def get_monthly_report(self, year: int, month: int) -> dict[str, Any] | None:
         """Energy totals for a month, with a report per day."""
         date(year, month, 1)  # raises ValueError for an impossible month
-        return self._get_json(f"/api/reports/monthly/{year}/{month}", "monthly_report")
+        return await self._get_json(f"/api/reports/monthly/{year}/{month}", "monthly_report")
 
     # -- tariffs (read-only) ----------------------------------------------------
 
-    def get_device_tariff(self, device_uid: str) -> dict[str, Any] | None:
+    async def get_device_tariff(self, device_uid: str) -> dict[str, Any] | None:
         """The tariff set on a charger, or None if none is set."""
-        return self._get_json(f"/api/devices/{_uid(device_uid)}/tariff", "device_tariff")
+        return await self._get_json(f"/api/devices/{_uid(device_uid)}/tariff", "device_tariff")
 
-    def get_suppliers(self) -> list[dict[str, Any]]:
+    async def get_suppliers(self) -> list[dict[str, Any]]:
         """Electricity suppliers Indra knows about."""
-        return self._get_json("/api/suppliers", "suppliers") or []
+        return await self._get_json("/api/suppliers", "suppliers") or []
 
-    def get_supplier_tariffs(
+    async def get_supplier_tariffs(
         self, supplier_uid: str, location_uid: str | None = None
     ) -> list[dict[str, Any]]:
         """A supplier's tariffs: ``[{tariffUid, tariffName}]``."""
-        result = self._get_json(
+        result = await self._get_json(
             f"/api/suppliers/{_uid(supplier_uid)}/tariffs",
             "supplier_tariffs",
             _optional_query("locationUId", location_uid),
         )
         return result or []
 
-    def get_tariff(self, tariff_uid: str) -> dict[str, Any] | None:
+    async def get_tariff(self, tariff_uid: str) -> dict[str, Any] | None:
         """One tariff with its rates."""
-        return self._get_json(f"/api/tariffs/{_uid(tariff_uid)}", "tariff")
+        return await self._get_json(f"/api/tariffs/{_uid(tariff_uid)}", "tariff")
 
     # -- live transaction state (read-only) -------------------------------------
 
-    def get_active_transaction(
+    async def get_active_transaction(
         self, device_uid: str, vehicle_uid: str
     ) -> dict[str, Any] | None:
         """State of the session in progress for a charger and vehicle."""
-        return self._get_json(
+        return await self._get_json(
             f"/api/transactions/{_uid(device_uid)}/{_uid(vehicle_uid)}/active",
             "active_transaction",
         )
 
-    def get_active_transactions(self) -> list[dict[str, Any]]:
+    async def get_active_transactions(self) -> list[dict[str, Any]]:
         """Every session in progress on the account, with pause/interrupt state."""
-        return self._get_json("/api/v1/transactions/active", "active_transactions") or []
+        return await self._get_json("/api/v1/transactions/active", "active_transactions") or []
 
-    def get_rightcharge_integration(self) -> dict[str, Any] | None:
+    async def get_rightcharge_integration(self) -> dict[str, Any] | None:
         """Whether the Rightcharge integration is active: ``{active}``."""
-        return self._get_json("/api/v1/integration/rightcharge", "rightcharge")
+        return await self._get_json("/api/v1/integration/rightcharge", "rightcharge")
 
     # -- account, device and integration details (read-only) --------------------
 
-    def get_accounts(self) -> list[dict[str, Any]]:
+    async def get_accounts(self) -> list[dict[str, Any]]:
         """Accounts the login can see, with their locations."""
-        return self._get_json("/api/accounts", "accounts") or []
+        return await self._get_json("/api/accounts", "accounts") or []
 
-    def get_permissions(self) -> list[str]:
+    async def get_permissions(self) -> list[str]:
         """Permission names granted to the current token."""
-        return self._get_json("/api/authorize/permissions", "permissions") or []
+        return await self._get_json("/api/authorize/permissions", "permissions") or []
 
-    def get_connection_method(self, device_uid: str) -> dict[str, Any] | None:
+    async def get_connection_method(self, device_uid: str) -> dict[str, Any] | None:
         """How a charger reaches Indra: ``{connectionMethod}``."""
-        return self._get_json(
+        return await self._get_json(
             f"/api/devices/{_uid(device_uid)}/connection-method", "connection_method"
         )
 
-    def get_mobiles(self) -> list[dict[str, Any]]:
+    async def get_mobiles(self) -> list[dict[str, Any]]:
         """Phones registered on the account for notifications."""
-        return self._get_json("/api/mobile", "mobiles") or []
+        return await self._get_json("/api/mobile", "mobiles") or []
 
-    def get_notification_settings(self) -> dict[str, Any] | None:
+    async def get_notification_settings(self) -> dict[str, Any] | None:
         """Which notifications the account has turned on."""
-        return self._get_json("/api/notification/settings", "notification_settings")
+        return await self._get_json("/api/notification/settings", "notification_settings")
 
-    def get_available_notification_settings(self) -> list[dict[str, Any]]:
+    async def get_available_notification_settings(self) -> list[dict[str, Any]]:
         """Every notification the account could turn on."""
-        result = self._get_json(
+        result = await self._get_json(
             "/api/notification/availablesettings", "available_notification_settings"
         )
         return result or []
 
-    def get_notification_schedule(self) -> dict[str, Any] | None:
+    async def get_notification_schedule(self) -> dict[str, Any] | None:
         """The quiet hours set for notifications."""
-        return self._get_json(
+        return await self._get_json(
             "/api/notification/settings/schedule", "notification_schedule"
         )
 
-    def get_vehicles(self) -> list[dict[str, Any]]:
+    async def get_vehicles(self) -> list[dict[str, Any]]:
         """Vehicles on the account."""
-        return self._get_json("/api/vehicles", "vehicles") or []
+        return await self._get_json("/api/vehicles", "vehicles") or []
 
-    def get_account_integrations(self, account_id: str) -> dict[str, Any] | None:
+    async def get_account_integrations(self, account_id: str) -> dict[str, Any] | None:
         """First page of an account's third-party integrations."""
-        return self._get_json(
+        return await self._get_json(
             f"/api/v1/accounts/{_uid(account_id)}/integrations", "account_integrations"
         )
 
-    def get_account_integration(
+    async def get_account_integration(
         self, account_id: str, integration_id: str
     ) -> dict[str, Any] | None:
         """One of an account's third-party integrations."""
-        return self._get_json(
+        return await self._get_json(
             f"/api/v1/accounts/{_uid(account_id)}/integrations/{_uid(integration_id)}",
             "account_integration",
         )
 
-    def get_rewards(self, account_id: str) -> dict[str, Any] | None:
+    async def get_rewards(self, account_id: str) -> dict[str, Any] | None:
         """Rewards available to an account."""
-        return self._get_json(f"/api/v1/accounts/{_uid(account_id)}/rewards", "rewards")
+        return await self._get_json(f"/api/v1/accounts/{_uid(account_id)}/rewards", "rewards")
 
-    def get_reward_activity(self, account_id: str) -> dict[str, Any] | None:
+    async def get_reward_activity(self, account_id: str) -> dict[str, Any] | None:
         """First page of an account's reward activity."""
-        return self._get_json(
+        return await self._get_json(
             f"/api/v1/accounts/{_uid(account_id)}/rewards/activity", "reward_activity"
         )
 
-    def get_apps(self) -> dict[str, Any] | None:
+    async def get_apps(self) -> dict[str, Any] | None:
         """Indra apps and their versions."""
-        return self._get_json("/api/v1/apps", "apps")
+        return await self._get_json("/api/v1/apps", "apps")
 
-    def get_device_schedules(self, device_uid: str) -> dict[str, Any] | None:
+    async def get_device_schedules(self, device_uid: str) -> dict[str, Any] | None:
         """A charger's schedules, from the v1 endpoint."""
-        return self._get_json(
+        return await self._get_json(
             f"/api/v1/devices/{_uid(device_uid)}/schedules", "device_schedules"
         )
 
-    def get_feed(self) -> dict[str, Any] | None:
+    async def get_feed(self) -> dict[str, Any] | None:
         """News items Indra shows in its app."""
-        return self._get_json("/api/v1/feed", "feed")
+        return await self._get_json("/api/v1/feed", "feed")
 
-    def get_firmware(self, device_uid: str) -> dict[str, Any] | None:
+    async def get_firmware(self, device_uid: str) -> dict[str, Any] | None:
         """Installed and latest firmware for a charger."""
-        return self._get_json(f"/api/v1/devices/{_uid(device_uid)}/firmware", "firmware")
+        return await self._get_json(f"/api/v1/devices/{_uid(device_uid)}/firmware", "firmware")
 
-    def get_installation(self, installation_uid: str) -> dict[str, Any] | None:
+    async def get_installation(self, installation_uid: str) -> dict[str, Any] | None:
         """An installation's state, settings and installer notes."""
-        return self._get_json(
+        return await self._get_json(
             f"/api/v1/installations/{_uid(installation_uid)}", "installation"
         )
 
-    def get_installation_options(self, installation_uid: str) -> list[dict[str, Any]]:
+    async def get_installation_options(self, installation_uid: str) -> list[dict[str, Any]]:
         """Settings an installer can choose for an installation."""
-        result = self._get_json(
+        result = await self._get_json(
             f"/api/v1/installations/{_uid(installation_uid)}/options",
             "installation_options",
         )
         return result or []
 
-    def get_v2h_active_schedule(self, device_uid: str) -> dict[str, Any] | None:
+    async def get_v2h_active_schedule(self, device_uid: str) -> dict[str, Any] | None:
         """The vehicle-to-home trial schedule active on a charger."""
-        return self._get_json(
+        return await self._get_json(
             f"/api/trials/v2h/devices/{_uid(device_uid)}/schedules/active",
             "v2h_active_schedule",
         )
 
-    def get_v2h_schedule_presets(self) -> list[dict[str, Any]]:
+    async def get_v2h_schedule_presets(self) -> list[dict[str, Any]]:
         """Preset schedules offered in the vehicle-to-home trial."""
-        result = self._get_json("/api/trials/v2h/schedules/presets", "v2h_presets")
+        result = await self._get_json("/api/trials/v2h/schedules/presets", "v2h_presets")
         return result or []
 
-    def get_mina_integration(self) -> dict[str, Any] | None:
+    async def get_mina_integration(self) -> dict[str, Any] | None:
         """Whether the Mina integration is active."""
-        return self._get_json("/api/v1/integration/mina", "mina")
+        return await self._get_json("/api/v1/integration/mina", "mina")
 
-    def get_mina_device(self) -> dict[str, Any] | None:
+    async def get_mina_device(self) -> dict[str, Any] | None:
         """The charger confirmed for the Mina integration."""
-        return self._get_json("/api/v1/integration/mina/device", "mina_device")
+        return await self._get_json("/api/v1/integration/mina/device", "mina_device")
 
-    def get_paua_integration(self) -> dict[str, Any] | None:
+    async def get_paua_integration(self) -> dict[str, Any] | None:
         """Whether the Paua integration is active."""
-        return self._get_json("/api/v1/integration/paua", "paua")
+        return await self._get_json("/api/v1/integration/paua", "paua")
 
-    def get_paua_device(self) -> dict[str, Any] | None:
+    async def get_paua_device(self) -> dict[str, Any] | None:
         """The charger confirmed for the Paua integration."""
-        return self._get_json("/api/v1/integration/paua/device", "paua_device")
+        return await self._get_json("/api/v1/integration/paua/device", "paua_device")
 
-    def get_rightcharge_device(self) -> dict[str, Any] | None:
+    async def get_rightcharge_device(self) -> dict[str, Any] | None:
         """The charger confirmed for the Rightcharge integration."""
-        return self._get_json(
+        return await self._get_json(
             "/api/v1/integration/rightcharge/device", "rightcharge_device"
         )
 
-    def get_tmc_integration(self) -> dict[str, Any] | None:
+    async def get_tmc_integration(self) -> dict[str, Any] | None:
         """Whether the TMC integration is active."""
-        return self._get_json("/api/v1/integration/tmc", "tmc")
+        return await self._get_json("/api/v1/integration/tmc", "tmc")
 
-    def get_tmc_device(self) -> dict[str, Any] | None:
+    async def get_tmc_device(self) -> dict[str, Any] | None:
         """The charger confirmed for the TMC integration."""
-        return self._get_json("/api/v1/integration/tmc/device", "tmc_device")
+        return await self._get_json("/api/v1/integration/tmc/device", "tmc_device")
 
-    def get_device_telemetry_range(
+    async def get_device_telemetry_range(
         self, device_uid: str, start: datetime, end: datetime
     ) -> list[dict[str, Any]]:
         """A charger's telemetry samples between two aware datetimes."""
         start_text, end_text = self._utc_path_time(start), self._utc_path_time(end)
         if start > end:
             raise ValueError("start must not be after end")
-        result = self._get_json(
+        result = await self._get_json(
             f"/api/telemetry/devices/{_uid(device_uid)}/{start_text}/{end_text}",
             "device_telemetry_range",
         )

@@ -10,6 +10,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_EMAIL
 from homeassistant.core import callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import IndraApi, IndraApiError
 from .const import (
@@ -94,12 +95,10 @@ class IndraConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         Uses a new mobile key each time, as the app does on a fresh login.
         Returns form errors, empty on success.
         """
-        self._api = IndraApi(self._email)
+        self._api = IndraApi(async_get_clientsession(self.hass), self._email)
         self._mobile_key = self._api.mobile_key
         try:
-            self._hash = await self.hass.async_add_executor_job(
-                self._api.request_magic_link
-            )
+            self._hash = await self._api.request_magic_link()
         except IndraApiError as err:
             _LOGGER.error("Failed to request magic link: %s", err)
             return {"base": "cannot_connect"}
@@ -141,9 +140,7 @@ class IndraConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """
         for _ in range(TOKEN_POLL_ATTEMPTS):
             try:
-                token = await self.hass.async_add_executor_job(
-                    self._api.get_token, self._hash
-                )
+                token = await self._api.get_token(self._hash)
             except IndraApiError as err:
                 _LOGGER.debug("Token poll failed, retrying: %s", err)
             else:
@@ -155,7 +152,7 @@ class IndraConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def _async_check_devices(self) -> str:
         """Check the new login can see a charger. Returns a form error or ""."""
         try:
-            devices = await self.hass.async_add_executor_job(self._api.get_devices)
+            devices = await self._api.get_devices()
         except IndraApiError:
             return "cannot_connect"
         return "" if devices else "no_devices"

@@ -30,7 +30,7 @@ STORAGE_KEY = f"{DOMAIN}_session_baselines"
 STORAGE_VERSION = 1
 
 # What a garbled response raises while being read: a body that is not JSON
-# (requests' JSONDecodeError is a ValueError) or JSON of an unexpected shape.
+# (json's JSONDecodeError is a ValueError) or JSON of an unexpected shape.
 MALFORMED_RESPONSE_ERRORS = (ValueError, TypeError, AttributeError, KeyError)
 
 
@@ -100,7 +100,7 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         Returns whether Indra issued one. Raises IndraApiError if Indra
         could not be reached.
         """
-        refreshed = await self.hass.async_add_executor_job(self.api.refresh_token)
+        refreshed = await self.api.refresh_token()
         if refreshed:
             self._save_token()
         return refreshed
@@ -116,7 +116,7 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         self._last_token_refresh_attempt = now
         try:
-            refreshed = await self.hass.async_add_executor_job(self.api.refresh_token)
+            refreshed = await self.api.refresh_token()
         except IndraApiError as err:
             _LOGGER.warning("Token refresh failed, will retry: %s", err)
             return
@@ -171,7 +171,7 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _fetch_all_devices(self) -> dict[str, Any]:
         """Poll every charger on the account and track session baselines."""
-        devices = await self.hass.async_add_executor_job(self.api.get_devices)
+        devices = await self.api.get_devices()
         self.devices = devices
 
         # Chargers are independent, so they are polled at the same time.
@@ -212,19 +212,18 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Fetch one charger's properties, telemetry, session and schedules."""
         device_uid = device.get("deviceUID")
         location_uid = device.get("location", {}).get("locationUID")
-        run = self.hass.async_add_executor_job
 
         # None of these depends on another, and each can take up to
         # REQUEST_TIMEOUT, so they are made at the same time. The first
         # error raised reaches _async_update_data unchanged.
         props, telemetry, solar, device_telemetry, current_txn, all_schedules = (
             await asyncio.gather(
-                run(self.api.get_device_properties, device_uid),
-                self._location_telemetry_job(location_uid),
-                run(self.api.get_solar_status, device_uid),
-                run(self.api.get_device_telemetry, device_uid),
-                run(self.api.get_current_transaction, device_uid),
-                run(self.api.get_schedules),
+                self.api.get_device_properties(device_uid),
+                self._location_telemetry(location_uid),
+                self.api.get_solar_status(device_uid),
+                self.api.get_device_telemetry(device_uid),
+                self.api.get_current_transaction(device_uid),
+                self.api.get_schedules(),
             )
         )
 
@@ -238,17 +237,11 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "schedules": [s for s in all_schedules if s.get("deviceUId") == device_uid],
         }
 
-    def _location_telemetry_job(self, location_uid: str | None) -> asyncio.Future:
-        """The installation's telemetry, or nothing for a charger with no location.
-
-        A future rather than a coroutine, so nothing is left un-awaited when
-        another call in the same gather raises before the gather starts.
-        """
-        if location_uid:
-            return self.hass.async_add_executor_job(self.api.get_telemetry, location_uid)
-        no_location = self.hass.loop.create_future()
-        no_location.set_result({})
-        return no_location
+    async def _location_telemetry(self, location_uid: str | None) -> dict[str, Any]:
+        """The installation's telemetry, or nothing for a charger with no location."""
+        if not location_uid:
+            return {}
+        return await self.api.get_telemetry(location_uid)
 
     def _track_session_baseline(self, device_uid: str, device_data: dict[str, Any]) -> bool:
         """Reset the session energy baseline on plug-in and unplug.

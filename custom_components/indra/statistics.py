@@ -225,9 +225,7 @@ async def _async_energy_by_device(
     for session in sessions:
         if session.end is None or session.device_uid is None:
             continue
-        samples = await hass.async_add_executor_job(
-            api.get_transaction_telemetry, session.id
-        )
+        samples = await api.get_transaction_telemetry(session.id)
         for hour, kwh in hourly_energy(session, samples).items():
             # Energy drawn earlier belongs to the sum the window continues from.
             if hour >= window_start:

@@ -91,7 +91,7 @@ class IndraCommandSwitch(IndraEntity, SwitchEntity):
         entry = self.coordinator.config_entry
         job = partial(getattr(self.coordinator.api, command), self._device_uid)
         try:
-            accepted = await async_run_with_token_refresh(self.hass, entry, job)
+            accepted = await async_run_with_token_refresh(entry, job)
         except IndraAuthError as err:
             entry.async_start_reauth(self.hass)
             raise self._command_error("switch_command_auth_failed") from err

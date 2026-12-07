@@ -2,6 +2,28 @@
 
 Decisions that must not be unknowingly regressed. Newest first.
 
+## 2026-12-07: the API client is async, on Home Assistant's shared web session
+
+**`IndraApi` takes an `aiohttp.ClientSession` and every network method is a coroutine.**
+Setup and the config flow pass `async_get_clientsession(hass)`; nothing
+runs in the executor any more and `requests` is no longer used. Every request passes
+`aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)` (`tests/test_api.py` checks all of
+them go through `_request` with it).
+
+- **The body is read inside `_request`** and returned as a small `_Response`
+  (status and text), so the connection goes back to the pool before any caller parses
+  it. Status mapping, "not there" for 204/404, UUID checks before any request and error
+  messages without URL, email or mobile key are unchanged and still tested over real
+  HTTP on 127.0.0.1.
+- **The Authorization header is built per request** from `jwt_token`, not stored on the
+  session: the session is shared with the rest of Home Assistant, so it must carry no
+  Indra state.
+- A charger's six calls are now coroutines in one `asyncio.gather`. The shared session
+  allows 100 connections per host (`MAXIMUM_CONNECTIONS_PER_HOST` in Home Assistant's
+  `aiohttp_client`), so the earlier 10-connection `requests` pool limit no longer
+  applies. Calls still in flight when one fails run to the end and are discarded, as
+  before.
+
 ## 2026-12-07: monthly report sensors sit beside the session ones
 
 **Both monthly figures are shown, as separate sensors.** "Energy this/last month" stay

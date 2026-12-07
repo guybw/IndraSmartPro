@@ -1,6 +1,6 @@
 """Diagnostics download for the Indra EV Charger integration."""
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -71,27 +71,25 @@ async def _device_details(
     device_uid = device.get("deviceUID")
     installation_uid = (device.get("location") or {}).get("locationUID")
     installation = (
-        await _fetch(hass, api.get_installation, installation_uid)
+        await _fetch(api.get_installation, installation_uid)
         if installation_uid
         else None
     )
     return {
-        "firmware": await _fetch(hass, api.get_firmware, device_uid),
-        "connection_method": await _fetch(hass, api.get_connection_method, device_uid),
+        "firmware": await _fetch(api.get_firmware, device_uid),
+        "connection_method": await _fetch(api.get_connection_method, device_uid),
         "installation": installation,
-        "tariff": await _fetch(hass, api.get_device_tariff, device_uid),
+        "tariff": await _fetch(api.get_device_tariff, device_uid),
     }
 
 
-async def _fetch(
-    hass: HomeAssistant, method: Callable[[str], Any], uid: str
-) -> Any:
-    """Call one read in the executor, recording a failure instead of raising.
+async def _fetch(method: Callable[[str], Awaitable[Any]], uid: str) -> Any:
+    """Make one read, recording a failure instead of raising.
 
     Only the error type is kept: messages can repeat a URL, and the whole
     point of the download is to be shared.
     """
     try:
-        return await hass.async_add_executor_job(method, uid)
+        return await method(uid)
     except (IndraApiError, ValueError) as err:
         return {ERROR_KEY: type(err).__name__}

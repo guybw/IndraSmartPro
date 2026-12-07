@@ -154,11 +154,11 @@ rules:
 
   # Platinum
   async-dependency:
-    status: todo
-    comment: The API client uses synchronous requests, run in the executor.
+    status: done
+    comment: The API client is written with aiohttp; every network method is a coroutine.
   inject-websession:
-    status: todo
-    comment: The client opens its own requests.Session.
+    status: done
+    comment: IndraApi is given Home Assistant's shared session (async_get_clientsession) by setup and the config flow; actions reuse the entry's client.
   strict-typing:
     status: todo
     comment: No py.typed and no strict type checking; config_flow.py has untyped parameters.
