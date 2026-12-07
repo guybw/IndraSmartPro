@@ -1,0 +1,583 @@
+{
+ "x-source": "https://api.indra.co.uk/swagger/v1/swagger.json",
+ "paths": {
+  "/api/accounts": {
+   "get": {}
+  },
+  "/api/address/find": {
+   "get": {}
+  },
+  "/api/address/retrieve": {
+   "get": {}
+  },
+  "/api/authorize/token": {
+   "post": {}
+  },
+  "/api/authorize/refresh": {
+   "get": {}
+  },
+  "/api/authorize/validate": {
+   "get": {}
+  },
+  "/api/authorize/permissions": {
+   "get": {}
+  },
+  "/api/command/boost/start/{deviceUid}": {
+   "post": {}
+  },
+  "/api/command/boost/stop/{deviceUid}": {
+   "post": {}
+  },
+  "/api/command/properties/{deviceUid}": {
+   "get": {}
+  },
+  "/lock/{deviceUid}": {
+   "put": {}
+  },
+  "/unlock/{deviceUid}": {
+   "put": {}
+  },
+  "/api/command/turbineoverride/on/{deviceUid}": {
+   "put": {}
+  },
+  "/api/command/turbineoverride/off/{deviceUid}": {
+   "put": {}
+  },
+  "/api/devices": {
+   "get": {}
+  },
+  "/api/devices/mac/{macAddress}": {
+   "get": {}
+  },
+  "/api/devices/confirm/{macAddress}/{locationUid}": {
+   "post": {}
+  },
+  "/api/devices/relinquish/{deviceUid}": {
+   "post": {}
+  },
+  "/api/devices/{deviceUid}/connection-method": {
+   "get": {}
+  },
+  "/api/migrate/user/{email}": {
+   "get": {}
+  },
+  "/api/migrate/device/{mac}/{postcode}": {
+   "get": {}
+  },
+  "/api/migrate/begin/{mac}": {
+   "post": {}
+  },
+  "/api/migrate/status/{mac}": {
+   "get": {}
+  },
+  "/api/mobile": {
+   "get": {},
+   "post": {}
+  },
+  "/api/mobile/{mobileUid}": {
+   "put": {}
+  },
+  "/api/notification/setting": {
+   "put": {}
+  },
+  "/api/notification/settings": {
+   "get": {}
+  },
+  "/api/notification/availablesettings": {
+   "get": {}
+  },
+  "/api/notification/settings/schedule": {
+   "get": {}
+  },
+  "/api/notification/schedule": {
+   "put": {}
+  },
+  "/api/reports/transactions/{id}": {
+   "get": {}
+  },
+  "/api/reports/transactions/{id}/telemetry": {
+   "get": {}
+  },
+  "/api/reports/transactions/latest": {
+   "get": {}
+  },
+  "/api/reports/transactions/index/{year}/{month}": {
+   "get": {}
+  },
+  "/api/reports/monthly/{year}/{month}": {
+   "get": {}
+  },
+  "/api/reports/weekly/{year}/{week}": {
+   "get": {}
+  },
+  "/api/reports/daily/{year}/{month}/{day}": {
+   "get": {}
+  },
+  "/api/schedules": {
+   "get": {},
+   "post": {}
+  },
+  "/api/schedules/{id}": {
+   "put": {},
+   "delete": {}
+  },
+  "/api/devices/{deviceUid}/solar": {
+   "get": {}
+  },
+  "/api/devices/{deviceUid}/solar/enable": {
+   "put": {}
+  },
+  "/api/devices/{deviceUid}/solar/disable": {
+   "put": {}
+  },
+  "/api/devices/{deviceUid}/solar/available": {
+   "put": {}
+  },
+  "/api/devices/{deviceUid}/solar/unavailable": {
+   "put": {}
+  },
+  "/api/suppliers": {
+   "get": {}
+  },
+  "/api/suppliers/{supplierUId}/tariffs": {
+   "get": {}
+  },
+  "/api/tariffs/{tariffUid}": {
+   "get": {}
+  },
+  "/api/tariffs": {
+   "post": {}
+  },
+  "/api/devices/{deviceUId}/tariff": {
+   "get": {}
+  },
+  "/api/telemetry/devices/{deviceUid}/latest": {
+   "get": {}
+  },
+  "/api/telemetry/devices/{deviceUid}/{start}/{end}": {
+   "get": {}
+  },
+  "/api/transactions/{deviceUid}/{vehicleUid}/active": {
+   "get": {}
+  },
+  "/api/transactions/{transactionUid}/pause": {
+   "post": {}
+  },
+  "/api/transactions/{transactionUid}/resume": {
+   "post": {}
+  },
+  "/api/transactions/{transactionUid}/interrupt/idle": {
+   "post": {}
+  },
+  "/api/transactions/{transactionUid}/interrupt/charge": {
+   "post": {}
+  },
+  "/api/transactions/{transactionUid}/interrupt/discharge": {
+   "post": {}
+  },
+  "/api/transactions/{transactionUid}/interrupt/exportmatch": {
+   "post": {}
+  },
+  "/api/transactions/{transactionUid}/interrupt/loadmatch": {
+   "post": {}
+  },
+  "/api/transactions/{transactionUid}/interrupt/clear": {
+   "post": {}
+  },
+  "/api/user/check/{email}/{mobileKey}/{os}": {
+   "get": {}
+  },
+  "/api/user/verify/{email}/{mobileHash}/{hash}": {
+   "get": {}
+  },
+  "/api/user/add/{email}/{emailHash}": {
+   "post": {}
+  },
+  "/api/user/token/{email}/{mobileKey}/{hash}/{os}": {
+   "get": {}
+  },
+  "/api/user/marketingpreferences": {
+   "post": {},
+   "get": {}
+  },
+  "/api/user/allmarketingpreferences": {
+   "get": {}
+  },
+  "/api/user/personaldetails": {
+   "post": {}
+  },
+  "/api/user/exists/{email}/{mac}": {
+   "get": {}
+  },
+  "/api/user/appfeedback": {
+   "post": {}
+  },
+  "/api/trials/v2h/devices/{deviceUid}/schedules/active": {
+   "get": {}
+  },
+  "/api/trials/v2h/schedules/presets": {
+   "get": {}
+  },
+  "/api/trials/v2h/schedules": {
+   "post": {}
+  },
+  "/api/vehicles": {
+   "get": {},
+   "post": {}
+  },
+  "/api/vehicles/lookup/{vrm}": {
+   "get": {}
+  },
+  "/api/vehicles/{vehicleUID}": {
+   "put": {},
+   "delete": {}
+  },
+  "/api/v1/accounts/{accountId}/integrations": {
+   "get": {},
+   "post": {}
+  },
+  "/api/v1/accounts/{accountId}/integrations/{integrationId}": {
+   "get": {},
+   "delete": {}
+  },
+  "/api/v1/accounts/{accountId}/integrations/preflight": {
+   "post": {}
+  },
+  "/api/v1/accounts/{accountId}/rewards": {
+   "get": {}
+  },
+  "/api/v1/accounts/{accountId}/rewards/activity": {
+   "get": {}
+  },
+  "/api/v1/accounts/{accountId}/rewards/claims": {
+   "post": {}
+  },
+  "/api/v1/apps": {
+   "get": {}
+  },
+  "/api/v1/devices/{deviceId}/schedules": {
+   "get": {}
+  },
+  "/api/v1/feed": {
+   "get": {}
+  },
+  "/api/v1/devices/{deviceUid}/firmware": {
+   "get": {}
+  },
+  "/api/v1/devices/{deviceUid}/firmware/latest": {
+   "put": {}
+  },
+  "/api/v1/devices/{macAddress}/installation-preflight": {
+   "get": {}
+  },
+  "/api/v1/installations/{installationUid}": {
+   "get": {},
+   "patch": {}
+  },
+  "/api/v1/installations/{installationUid}/options": {
+   "get": {}
+  },
+  "/api/v1/installations/{installationUid}/telemetry/latest": {
+   "get": {}
+  },
+  "/api/v1/installations": {
+   "post": {}
+  },
+  "/api/v1/integration/mina": {
+   "get": {},
+   "post": {}
+  },
+  "/api/v1/integration/mina/device": {
+   "get": {}
+  },
+  "/api/v1/integration/paua": {
+   "get": {},
+   "post": {}
+  },
+  "/api/v1/integration/paua/device": {
+   "get": {}
+  },
+  "/api/v1/integration/rightcharge": {
+   "get": {},
+   "post": {}
+  },
+  "/api/v1/integration/rightcharge/device": {
+   "get": {}
+  },
+  "/api/v1/integration/tmc": {
+   "get": {},
+   "post": {}
+  },
+  "/api/v1/integration/tmc/device": {
+   "get": {}
+  },
+  "/api/v1/transactions/active": {
+   "get": {}
+  }
+ },
+ "properties": {
+  "absoluteActiveEnergyFromEv": {},
+  "absoluteActiveEnergyToEv": {},
+  "accountId": {},
+  "accountUId": {},
+  "active": {},
+  "activeEnergyFromEv": {},
+  "activeEnergyToEv": {},
+  "activeInstallationUid": {},
+  "activeState": {},
+  "address": {},
+  "address01": {},
+  "address02": {},
+  "address1": {},
+  "address2": {},
+  "addressL1": {},
+  "addressL2": {},
+  "addresses": {},
+  "allowContinuation": {},
+  "allowMaintenance": {},
+  "allowNewInstall": {},
+  "appId": {},
+  "appKey": {},
+  "balance": {},
+  "batteryCapacityKwh": {},
+  "batteryCapcitykWh": {},
+  "capabilities": {},
+  "capacityKilowatts": {},
+  "chargeOwner": {},
+  "chargeRateMphEstimate": {},
+  "chargeRatePower": {},
+  "chargeStartedTime": {},
+  "chargingMaxPowerKw": {},
+  "chargingMaxPowerkW": {},
+  "chargingRateUnitType": {},
+  "city": {},
+  "code": {},
+  "command": {},
+  "completedAt": {},
+  "connectionMethod": {},
+  "connectionType": {},
+  "costInclTax": {},
+  "count": {},
+  "country": {},
+  "county": {},
+  "createdLocationUId": {},
+  "credit": {},
+  "ctClamp": {},
+  "currency": {},
+  "current": {},
+  "currentDeviceFirmware": {},
+  "customTariff": {},
+  "dailyReports": {},
+  "data": {},
+  "date": {},
+  "dayOfWeek": {},
+  "defaultValue": {},
+  "description": {},
+  "detail": {},
+  "deviceCapacity": {},
+  "deviceCapacityW": {},
+  "deviceCurrentAmps": {},
+  "deviceDescription": {},
+  "deviceMac": {},
+  "deviceMetadata": {},
+  "deviceModel": {},
+  "deviceName": {},
+  "deviceStateId": {},
+  "deviceUID": {},
+  "deviceUId": {},
+  "deviceUid": {},
+  "displayId": {},
+  "displayName": {},
+  "displayVersion": {},
+  "email": {},
+  "emailAvailable": {},
+  "emailEnabled": {},
+  "end": {},
+  "endDate": {},
+  "endTime": {},
+  "endTimeUtc": {},
+  "energy": {},
+  "energyExportedKwh": {},
+  "energyFromEv": {},
+  "energyImported": {},
+  "energyImportedKwh": {},
+  "energyKwh": {},
+  "energyToEv": {},
+  "error": {},
+  "errorMessage": {},
+  "errors": {},
+  "events": {},
+  "expires": {},
+  "externalCtCurrentAmps": {},
+  "feedback": {},
+  "firstName": {},
+  "firstname": {},
+  "flexKwh": {},
+  "followsDaylightSavings": {},
+  "freq": {},
+  "fullChargeTimeInMinutes": {},
+  "hasError": {},
+  "hasMore": {},
+  "hasSolar": {},
+  "id": {},
+  "installationNotes": {},
+  "installationUid": {},
+  "instance": {},
+  "integration": {},
+  "internalVersion": {},
+  "interrupt": {},
+  "isAgile": {},
+  "isBoosting": {},
+  "isComplete": {},
+  "isDefault": {},
+  "isElectricVehicle": {},
+  "isInterrupted": {},
+  "isOnline": {},
+  "isPaused": {},
+  "isTethered": {},
+  "isUpdateAvailable": {},
+  "items": {},
+  "key": {},
+  "label": {},
+  "lastModified": {},
+  "latestAvailableFirmware": {},
+  "latitude": {},
+  "limit": {},
+  "limitAmps": {},
+  "localStartDate": {},
+  "location": {},
+  "locationName": {},
+  "locationUID": {},
+  "locationUId": {},
+  "locations": {},
+  "logoUri": {},
+  "longitude": {},
+  "mac": {},
+  "macAddress": {},
+  "make": {},
+  "marketingPreferenceId": {},
+  "marketingPreferences": {},
+  "maxMilesPerChargeHour": {},
+  "maxRangeMiles": {},
+  "metadata": {},
+  "milesPerKwh": {},
+  "milesPerkWh": {},
+  "minClaim": {},
+  "mobile": {},
+  "mobileKey": {},
+  "mobileToken": {},
+  "mobileUID": {},
+  "mode": {},
+  "model": {},
+  "modifiedAt": {},
+  "motherboardVersion": {},
+  "name": {},
+  "nextCursor": {},
+  "note": {},
+  "notes": {},
+  "notificationAvailable": {},
+  "notificationEnabled": {},
+  "notify": {},
+  "onlineSince": {},
+  "os": {},
+  "pagination": {},
+  "password": {},
+  "paymentStatus": {},
+  "postCode": {},
+  "postcode": {},
+  "power": {},
+  "powerKw": {},
+  "powerToEv": {},
+  "preferenceID": {},
+  "preferenceOption": {},
+  "preferenceSettingID": {},
+  "presetSourceId": {},
+  "progress": {},
+  "range": {},
+  "rangeAdded": {},
+  "rangeChargeRate": {},
+  "rangeMiles": {},
+  "rangeRemoved": {},
+  "ratePeriodId": {},
+  "reason": {},
+  "recurrence": {},
+  "recurrenceRule": {},
+  "ref": {},
+  "requirements": {},
+  "result": {},
+  "rules": {},
+  "sampleTime": {},
+  "scheduleEnabled": {},
+  "scheduledCharges": {},
+  "scheme": {},
+  "schemeUid": {},
+  "schemesAllowed": {},
+  "sendInstantly": {},
+  "settingValue": {},
+  "settings": {},
+  "settlementDate": {},
+  "soc": {},
+  "source": {},
+  "start": {},
+  "startDate": {},
+  "startTime": {},
+  "startTimeUtc": {},
+  "state": {},
+  "stats": {},
+  "status": {},
+  "statusCode": {},
+  "strategy": {},
+  "subTotals": {},
+  "subtotals": {},
+  "summaryLine": {},
+  "supplier": {},
+  "supplierName": {},
+  "supplierUid": {},
+  "supportsDualRegister": {},
+  "supportsTypeOfUse": {},
+  "surname": {},
+  "target": {},
+  "tariffName": {},
+  "tariffRateType": {},
+  "tariffRates": {},
+  "tariffUId": {},
+  "tariffUid": {},
+  "temp": {},
+  "tethered": {},
+  "time": {},
+  "timeAchieved": {},
+  "timeEnd": {},
+  "timeStamp": {},
+  "timeStart": {},
+  "timing": {},
+  "title": {},
+  "totalEarnings": {},
+  "totals": {},
+  "type": {},
+  "typeOfUse": {},
+  "ukVdId": {},
+  "unit": {},
+  "unitCostExclTax": {},
+  "units": {},
+  "url": {},
+  "useSolar": {},
+  "userAlreadyLinkedToDevice": {},
+  "userID": {},
+  "userMarkettingPreferencesID": {},
+  "userUID": {},
+  "userWithEmailExists": {},
+  "uvc": {},
+  "validFrom": {},
+  "validTo": {},
+  "value": {},
+  "vehicleName": {},
+  "vehicleUID": {},
+  "vehicleUId": {},
+  "vehicleUid": {},
+  "version": {},
+  "voltage": {},
+  "vrm": {},
+  "yearMonth": {},
+  "yearWeek": {}
+ }
+}
