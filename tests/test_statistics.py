@@ -135,6 +135,16 @@ def test_session_energy_goes_into_the_utc_hour_it_started() -> None:
     assert hourly_energy(session, []) == {datetime(2026, 2, 1, 22, tzinfo=UTC): 9.25}
 
 
+def test_session_energy_goes_into_the_utc_hour_whatever_the_host_time_zone(
+    host_in_a_half_hour_zone,
+) -> None:
+    session = ChargingSession.from_api(
+        _record(_uid(1), "2026-02-01T22:47:12.5Z", "2026-02-02T06:00:00Z", kwh=9.25)
+    )
+
+    assert hourly_energy(session, []) == {datetime(2026, 2, 1, 22, tzinfo=UTC): 9.25}
+
+
 def test_a_session_lasting_months_is_not_spread_over_its_duration() -> None:
     """One real session ran for 5308 h; its energy stays in its start hour."""
     session = ChargingSession.from_api(

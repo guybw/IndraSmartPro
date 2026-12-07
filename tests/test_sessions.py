@@ -100,6 +100,19 @@ def test_from_api_keeps_variable_fractional_seconds_in_utc() -> None:
     assert session.end == datetime(2024, 9, 12, 7, 44, 27, 720000, tzinfo=UTC)
 
 
+def test_from_api_gives_utc_times_whatever_the_host_time_zone(
+    host_in_a_half_hour_zone,
+) -> None:
+    session = ChargingSession.from_api(
+        _record(_uid(1), "2026-02-01T22:47:12Z", "2026-02-02T06:00:00+01:00")
+    )
+
+    assert (session.start.utcoffset(), session.end.utcoffset()) == (
+        timedelta(0),
+        timedelta(0),
+    )
+
+
 def test_from_api_accepts_a_session_still_in_progress() -> None:
     raw = _record(_uid(1), "2026-12-06T10:00:00Z", None)
     raw["chargeOwner"] = None

@@ -1,7 +1,9 @@
 """Shared fixtures for the Indra tests."""
 
 import json
+import os
 import threading
+import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import PropertyMock, patch
@@ -48,6 +50,28 @@ def all_entities_enabled():
         return_value=True,
     ):
         yield
+
+
+# Half an hour off UTC, so converting to the host's zone instead of UTC
+# moves an hour boundary. Tests otherwise run with the process in UTC,
+# where the two conversions cannot be told apart.
+HALF_HOUR_OFFSET_ZONE = "Asia/Kolkata"
+
+
+@pytest.fixture
+def host_in_a_half_hour_zone():
+    """Run the test with the Python process's own time zone off UTC by 5:30."""
+    previous = os.environ.get("TZ")
+    os.environ["TZ"] = HALF_HOUR_OFFSET_ZONE
+    time.tzset()
+    try:
+        yield
+    finally:
+        if previous is None:
+            del os.environ["TZ"]
+        else:
+            os.environ["TZ"] = previous
+        time.tzset()
 
 
 @pytest.fixture
