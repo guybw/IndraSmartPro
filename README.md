@@ -38,6 +38,8 @@ This integration brings your Indra charger into Home Assistant for local monitor
 - **Total Energy** - Lifetime energy delivered (kWh)
 - **Grid Power (CT Clamp)** - Total grid import power (kW)
 - **Charging Schedule** - Active schedule name with start/end times, days, and target as attributes
+- **Energy this month**: kWh charged in sessions that started this calendar month (Home Assistant's time zone). Resets on the 1st, so it works as a monthly total in statistics. Attributes: `session_count`, `energy_kwh_by_charge_owner`.
+- **Energy last month**: the same total for the previous calendar month.
 
 ### Binary Sensors
 - **Charging** - Whether the charger is actively charging
@@ -83,12 +85,96 @@ If the token can't be refreshed (for example, Home Assistant was offline for lon
 After setup, you can configure:
 - **Update interval** - How often to poll for updates (30-300 seconds, default 60)
 
+## Actions
+
+The integration adds five actions. Find them under **Developer Tools** → **Actions**, or call them from an automation or script.
+
+### `indra.get_sessions`
+
+Lists the charging sessions that started between two dates, like the history view in the Indra app.
+
+| Field | Required | Description |
+|---|---|---|
+| `start_date` | yes | First day to include (Home Assistant's time zone). |
+| `end_date` | yes | Last day to include. The range can cover at most 1100 days. |
+| `config_entry_id` | only with more than one Indra account | Which Indra account to read. |
+
+The response has `sessions` (each with `id`, `device_uid`, `start`, `end`, `energy_kwh`, `energy_imported_kwh`, `energy_exported_kwh`, `range_miles`, `charge_owner`, `sub_totals` and `events`), `count`, `total_energy_kwh` and `energy_kwh_by_charge_owner`.
+
+```yaml
+action: indra.get_sessions
+data:
+  start_date: "2026-02-01"
+  end_date: "2026-02-28"
+response_variable: february
+```
+
+A session belongs to the day and month it started, and its energy is counted whole. Indra reports each session's total, not how much was charged on each day, so a session that runs past midnight or into the next month is not split.
+
+Monthly totals and this action read Indra's session history. Finished sessions are stored locally and not downloaded again. The monthly sensors update every 30 minutes.
+
+### `indra.import_statistics`
+
+Imports your finished charging sessions into Home Assistant's long-term statistics, so charging history shows in the Energy dashboard and in statistics graphs. Each charger gets one statistic, `indra:charging_energy_<charger id>` (named "Indra charging energy", in kWh). To show it in the Energy dashboard, add it as an individual device under **Settings** → **Dashboards** → **Energy**.
+
+| Field | Required | Description |
+|---|---|---|
+| `start_date` | no | First day to import. By default the import covers the last 36 calendar months, this one included, but never before 1 January 2024. |
+| `config_entry_id` | only with more than one Indra account | Which Indra account to use. |
+
+```yaml
+action: indra.import_statistics
+data:
+  start_date: "2026-01-01"
+```
+
+Each session's energy is counted in the hour it started. If Indra has power readings for the session, the energy is split across the hours in proportion to the power drawn in each. It is never spread evenly over the time the car was plugged in, because a session can stay open for weeks.
+
+An import covers the hours from its start date on. A session that started up to 31 days before that date still counts for the hours it drew power inside the import. Energy drawn before the start date is not imported. Sessions still in progress are skipped and picked up by the next import. Running the import again, from the same or a later date, gives the same figures and does not count anything twice. If Indra's power readings for a session change between imports, the hours are moved to match.
+
+### `indra.pause_charging`, `indra.resume_charging` and `indra.interrupt_charging`
+
+These act on a real charger, so they are actions only. No switch or automation sends them unless you call them.
+
+| Action | What it does |
+|---|---|
+| `indra.pause_charging` | Pauses the charging session in progress on the chosen charger. |
+| `indra.resume_charging` | Resumes the paused session on the chosen charger. |
+| `indra.interrupt_charging` | Switches the session in progress to another mode until you clear it: `idle`, `charge`, `discharge`, `exportmatch`, `loadmatch` or `clear`. `charge` and `discharge` need `limit` (amps, up to 32); the other modes do not accept one. |
+
+Each action takes `device_id`, the charger's Home Assistant device. If the charger has no session in progress, the action fails with "There is no charging session in progress on this charger".
+
+```yaml
+action: indra.pause_charging
+data:
+  device_id: <your charger's device id>
+```
+
+```yaml
+action: indra.resume_charging
+data:
+  device_id: <your charger's device id>
+```
+
+```yaml
+action: indra.interrupt_charging
+data:
+  device_id: <your charger's device id>
+  mode: charge
+  limit: 16
+```
+
+## Diagnostics
+
+To report a problem, open **Settings** → **Devices & Services** → **Indra EV Charger**, choose the three-dot menu and **Download diagnostics**. The file holds the latest poll for each charger plus its firmware version, connection method, installation state and tariff. Your email, login token, mobile key, MAC addresses, serial numbers, address, postcode, coordinates, installer notes, account ids, names and vehicle registrations are replaced with `**REDACTED**` before the file is written, so it is safe to attach to an issue.
+
 ## Known Limitations
 
-### Not Yet Implemented
-- **Charge Profiles** - Switch between different charging profiles
-- **Tariff Integration** - The API has tariff-related endpoints
-- **Historical Data** - Transaction history and historical telemetry
+### Limits of history, statistics and commands
+- **Charging history** comes from Indra's session reports. A session is counted whole on the day it started; there is no per-day split.
+- **Long-term statistics** are filled only when you run `indra.import_statistics`; nothing imports them automatically.
+- **Pause, resume and interrupt** follow Indra's published API description. They have not been tried against a live charger, so Indra's limits on `limit` (beyond the charger's 32 A) are unknown.
+- **Charge profiles and tariffs** have no controls or entities. Diagnostics shows the charger's tariff.
 
 ### Known Issues
 - Magic link authentication requires manual email click (this is how Indra's auth works)

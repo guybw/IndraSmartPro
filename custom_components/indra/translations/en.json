@@ -6,6 +6,9 @@
         "description": "Enter your Indra account email address. A magic link will be sent to verify your account.",
         "data": {
           "email": "Email"
+        },
+        "data_description": {
+          "email": "The email address you use to log in to the Indra app. Indra sends a magic link to it; there is no password."
         }
       },
       "verify": {

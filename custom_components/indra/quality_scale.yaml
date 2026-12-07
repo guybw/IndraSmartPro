@@ -13,8 +13,8 @@ rules:
     status: done
     comment: The coordinator is in coordinator.py and the shared base entity in entity.py.
   config-flow:
-    status: todo
-    comment: The UI flow works, but strings.json has no data_description for the email field.
+    status: done
+    comment: Set up from the UI; the email field has a data_description.
   config-flow-test-coverage:
     status: done
     comment: config_flow.py is at 100% (measured 2026-12-06), including recovery after each error and the options flow.
@@ -22,8 +22,8 @@ rules:
     status: todo
     comment: The API client lives in this repo (api.py) rather than in a published, versioned library.
   docs-actions:
-    status: todo
-    comment: The README does not document the actions yet.
+    status: done
+    comment: README "Actions" documents indra.get_sessions, indra.import_statistics, indra.pause_charging, indra.resume_charging and indra.interrupt_charging, with their fields, an example each and the get_sessions response.
   docs-high-level-description:
     status: done
     comment: README "About the Indra Smart PRO" describes the charger and the brand.
@@ -92,8 +92,8 @@ rules:
     status: done
     comment: Each charger is a device with model, manufacturer and firmware version.
   diagnostics:
-    status: todo
-    comment: There is no diagnostics.py.
+    status: done
+    comment: diagnostics.py returns coordinator data plus firmware, connection method, installation and tariff per charger, redacting login secrets, MACs, serials, address lines, coordinates, installer notes, account ids, personal, charger and vehicle names and vehicle registrations; tests/test_diagnostics.py searches the output for planted values and holds the redaction list to every private key spelling in docs/swagger.json.
   discovery:
     status: exempt
     comment: Chargers are reached through an Indra cloud account; the account cannot be discovered on the network.
