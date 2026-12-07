@@ -19,8 +19,8 @@ rules:
     status: done
     comment: config_flow.py is at 100% (measured 2026-12-06), including recovery after each error and the options flow.
   dependency-transparency:
-    status: todo
-    comment: The API client lives in this repo (api.py) rather than in a published, versioned library.
+    status: exempt
+    comment: A custom integration ships its API client in-repo (api.py); there is no separate library to publish or pin.
   docs-actions:
     status: done
     comment: README "Actions" documents indra.get_sessions, indra.import_statistics, indra.pause_charging, indra.resume_charging and indra.interrupt_charging, with their fields, an example each and the get_sessions response.
@@ -31,8 +31,8 @@ rules:
     status: done
     comment: README "Installation" covers Marketplace, HACS and manual installation.
   docs-removal-instructions:
-    status: todo
-    comment: README does not say how to remove the integration.
+    status: done
+    comment: README "Removing the integration" covers deleting the entry and the code, and what stays behind (.storage/indra_sessions, .storage/indra_session_baselines, imported statistics) and how to remove it.
   entity-event-setup:
     status: exempt
     comment: Entities subscribe to nothing but the coordinator, which CoordinatorEntity handles.
@@ -101,11 +101,11 @@ rules:
     status: exempt
     comment: No discovery, as above.
   docs-data-update:
-    status: todo
-    comment: README gives the poll interval but not that data comes from Indra's cloud or when commands show.
+    status: done
+    comment: README "How data updates" says data comes from Indra's cloud by polling, the history every 30 minutes, and when switch commands show.
   docs-examples:
-    status: todo
-    comment: README has no automation examples.
+    status: done
+    comment: README "Automation examples" has a session-finished notification, a monthly summary and pausing charging with indra.pause_charging.
   docs-known-limitations:
     status: done
     comment: README "Known Limitations" lists what is missing and known issues.
@@ -116,14 +116,14 @@ rules:
     status: done
     comment: README "Features" lists every control and sensor.
   docs-troubleshooting:
-    status: todo
-    comment: README has no troubleshooting section.
+    status: done
+    comment: README "Troubleshooting" covers the log-in prompt, unavailable entities, failed switch commands, slow startup and totals that differ from Indra's monthly report.
   docs-use-cases:
-    status: todo
-    comment: README does not describe use cases.
+    status: done
+    comment: README "Use cases" lists what the integration is for.
   dynamic-devices:
-    status: todo
-    comment: Entities are created only at setup; a charger added to the account later needs a reload.
+    status: exempt
+    comment: An Indra account has a single charger; reloading the entry adds any new one.
   entity-category:
     status: done
     comment: Fault, status and frequency entities are diagnostic.
@@ -143,8 +143,8 @@ rules:
     status: todo
     comment: Icons are set in Python; there is no icons.json.
   reconfiguration-flow:
-    status: todo
-    comment: There is no reconfigure step.
+    status: exempt
+    comment: The only setting is the account email; reauth covers logging in again, and a different email is a different account.
   repair-issues:
     status: exempt
     comment: The only failure a user can fix, an expired login, is handled by the reauth flow.

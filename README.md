@@ -97,11 +97,45 @@ Click the "Add Integration" badge above to jump straight to setup, or do it manu
 
 The integration uses Indra's magic link authentication (passwordless). Your JWT token is stored locally and will be automatically refreshed when needed.
 
-If the token can't be refreshed (for example, Home Assistant was offline for longer than the 30 days a token lasts), Home Assistant shows a **Reconfigure** prompt for the integration under **Settings** → **Devices & Services**. Follow it to get a new magic link for the same email; your entities and history are kept.
+If the token can't be refreshed (for example, Home Assistant was offline for longer than the 30 days a token lasts), Home Assistant asks you to log in again under **Settings** → **Devices & Services**. Follow the prompt to get a new magic link for the same email; your entities and history are kept.
 
 ### Options
 After setup, you can configure:
 - **Update interval** - How often to poll for updates (30-300 seconds, default 60)
+
+## How data updates
+
+All data comes from Indra's cloud, not from the charger on your network. Home Assistant asks the cloud for the charger's state every 60 seconds by default (set it between 30 and 300 seconds under **Options**). A change made in the Indra app, or on the charger itself, shows up on the next poll.
+
+- **Switches** (boost, lock, solar) show the new state as soon as you flip them. The charger's own report confirms it on the next poll. If Indra does not accept the command, the switch goes back to its previous state and the action fails with an error saying why.
+- **Monthly energy sensors** read Indra's session history every 30 minutes, so a finished session can take up to 30 minutes to count.
+- **Long-term statistics** change only when you run `indra.import_statistics`.
+- **The login token** is renewed automatically a week before it expires.
+
+## Removing the integration
+
+1. Go to **Settings** → **Devices & Services** → **Indra EV Charger**.
+2. Open the three-dot menu next to your account and choose **Delete**.
+3. To remove the code as well, uninstall it from the Marketplace or HACS, or delete `config/custom_components/indra`, then restart Home Assistant.
+
+Deleting the integration removes its devices and entities. These stay behind:
+
+- **`.storage/indra_sessions`**: the cached charging history (finished sessions, so they are not downloaded again).
+- **`.storage/indra_session_baselines`**: the energy reading at plug-in, used for **Current Session Energy**.
+- **Imported statistics** (`indra:charging_energy_<charger id>`), and their place in the Energy dashboard.
+
+They do no harm and are reused if you set the integration up again. To get rid of them:
+
+- Stop Home Assistant, delete the two files from `config/.storage/`, then start it again.
+- Remove the statistic from **Settings** → **Dashboards** → **Energy** if you added it there. Then open **Developer Tools** → **Statistics**, search for `indra:charging_energy`, and delete it if Home Assistant offers a fix for it. If it does not, the recorder's `recorder/clear_statistics` WebSocket command removes a statistic by id.
+
+## Use cases
+
+- **Know what each charge cost.** Get a notification with the kWh of every session as it ends, or a monthly total to check against your energy bill.
+- **Charge from solar.** Turn on solar matching from an automation when the forecast is good, or watch the grid power sensor to see how much the car draws from the grid.
+- **Keep the charger locked.** Lock it at night or when everyone is away, and unlock it when you get home.
+- **Fit charging around the house.** Pause the session in progress while a big appliance runs, and resume it afterwards.
+- **See charging history in the Energy dashboard** by importing your sessions as statistics.
 
 ## Actions
 
@@ -181,6 +215,121 @@ data:
   mode: charge
   limit: 16
 ```
+
+## Automation examples
+
+Replace `notify.notify` with your own notification action, and `<your charger's device id>` with the charger's device id (pick the device in the automation editor's visual mode to fill it in).
+
+### Tell me how much a session charged when it ends
+
+Waits five minutes after the cable is unplugged, so Indra has time to close the session, then reports the most recent finished one.
+
+```yaml
+alias: Indra - charging session finished
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.indra_smart_pro_cable_connected
+    from: "on"
+    to: "off"
+    for:
+      minutes: 5
+actions:
+  - action: indra.get_sessions
+    data:
+      start_date: "{{ (now() - timedelta(days=7)).date() }}"
+      end_date: "{{ now().date() }}"
+    response_variable: recent
+  - variables:
+      finished: "{{ recent.sessions | selectattr('end') | list }}"
+  - condition: template
+    value_template: "{{ finished | count > 0 }}"
+  - action: notify.notify
+    data:
+      message: "Charging finished: {{ (finished | last).energy_kwh }} kWh"
+```
+
+### Monthly summary
+
+Sends last month's total on the 1st of each month.
+
+```yaml
+alias: Indra - monthly charging summary
+triggers:
+  - trigger: time
+    at: "09:00:00"
+conditions:
+  - condition: template
+    value_template: "{{ now().day == 1 }}"
+actions:
+  - action: indra.get_sessions
+    data:
+      start_date: "{{ (now().replace(day=1) - timedelta(days=1)).replace(day=1).date() }}"
+      end_date: "{{ (now().replace(day=1) - timedelta(days=1)).date() }}"
+    response_variable: month
+  - action: notify.notify
+    data:
+      message: >-
+        Last month: {{ month.count }} charges,
+        {{ month.total_energy_kwh }} kWh.
+```
+
+### Pause charging while something big is running
+
+Pauses the car while another appliance draws over 3 kW, and resumes it once the appliance finishes. Replace `sensor.oven_power` with your appliance's power sensor (in watts).
+
+```yaml
+alias: Indra - pause charging for the oven
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.oven_power
+    above: 3000
+    id: busy
+  - trigger: numeric_state
+    entity_id: sensor.oven_power
+    below: 3000
+    for:
+      minutes: 2
+    id: done
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: busy
+          - condition: state
+            entity_id: binary_sensor.indra_smart_pro_charging
+            state: "on"
+        sequence:
+          - action: indra.pause_charging
+            data:
+              device_id: <your charger's device id>
+      - conditions:
+          - condition: trigger
+            id: done
+          - condition: state
+            entity_id: binary_sensor.indra_smart_pro_cable_connected
+            state: "on"
+        sequence:
+          - action: indra.resume_charging
+            data:
+              device_id: <your charger's device id>
+```
+
+## Troubleshooting
+
+### Home Assistant asks me to log in again
+Indra's login lasts 30 days and is renewed automatically. If Home Assistant could not renew it (for example, it was off for a month), it shows a prompt under **Settings** → **Devices & Services**. Follow it, click the magic link Indra emails you, and submit. Use the same email: a different email is a different Indra account.
+
+### Entities are unavailable
+The charger's entities go unavailable when a poll of Indra's cloud fails, and comes back on the next poll that works. If they stay unavailable, check whether the Indra app works; if it does not, the problem is on Indra's side. The log shows each failure once, and again when it recovers. The **Solar Matching** switch is also unavailable when the charger reports no solar status, and the monthly energy sensors when the charging history cannot be read.
+
+### A switch flips back and shows an error
+Indra did not accept the command, or could not be reached. Try again, or try the same thing in the Indra app. If the error says the login has expired, follow the log-in prompt above.
+
+### Home Assistant is slow to start, or the integration retries setup
+Setup waits for the first poll and for this month's and last month's charging history. Each request to Indra can take up to 30 seconds before it gives up. The first start after installing downloads every session in those two months; later starts use the copy kept in `.storage/indra_sessions`. If Indra cannot be reached, Home Assistant keeps retrying the setup in the background until it can.
+
+### Energy totals differ from Indra's monthly report
+The monthly sensors, `indra.get_sessions` and the imported statistics add up the sessions that started in each month, like the list of charges in the Indra app. Indra's monthly report appears to count energy on the day it was delivered, so a session that runs past midnight at the end of a month lands in a different month there. The totals can differ by tens of kWh: February 2026 was 411.49 kWh in one live report against 357.6 kWh for the sessions that started in February. Neither figure is wrong; they count different things.
 
 ## Diagnostics
 
