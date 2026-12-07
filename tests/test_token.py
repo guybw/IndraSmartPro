@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from custom_components.indra.api import IndraApi, IndraApiError, IndraAuthError
-from custom_components.indra.const import CONF_JWT_TOKEN, DOMAIN
+from custom_components.indra.const import CONF_JWT_TOKEN
 
 from .conftest import mock_api
 
@@ -71,7 +71,7 @@ async def test_token_near_expiry_is_refreshed_and_saved(
         mocks["refresh_token"].assert_called_once()
         assert config_entry.data[CONF_JWT_TOKEN] == new
         # The next poll sees a fresh token and doesn't refresh again
-        coordinator = hass.data[DOMAIN][config_entry.entry_id]
+        coordinator = config_entry.runtime_data.coordinator
         await coordinator.async_refresh()
         mocks["refresh_token"].assert_called_once()
         assert coordinator.last_update_success
@@ -102,7 +102,7 @@ async def test_failed_refresh_keeps_polling_and_retries_later(
     old = make_jwt(timedelta(days=3))
     with mock_api(refresh_token={"side_effect": IndraApiError("timed out")}) as mocks:
         await _setup(hass, config_entry, old)
-        coordinator = hass.data[DOMAIN][config_entry.entry_id]
+        coordinator = config_entry.runtime_data.coordinator
         assert coordinator.last_update_success
         assert mocks["refresh_token"].call_count == 1
 
@@ -126,7 +126,7 @@ async def test_refresh_after_auth_error_is_saved(hass: HomeAssistant, config_ent
     new = make_jwt(timedelta(days=30))
     with mock_api(refresh_token=refresh_to(new)) as mocks:
         await _setup(hass, config_entry, make_jwt(timedelta(days=20)))
-        coordinator = hass.data[DOMAIN][config_entry.entry_id]
+        coordinator = config_entry.runtime_data.coordinator
         devices = mocks["get_devices"].return_value
         mocks["get_devices"].side_effect = [IndraAuthError("expired"), devices]
         await coordinator.async_refresh()

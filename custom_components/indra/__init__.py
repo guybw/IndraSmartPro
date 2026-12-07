@@ -2,24 +2,34 @@
 
 import logging
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_EMAIL, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
 
 from .api import IndraApi, IndraApiError
-from .const import DOMAIN, CONF_MOBILE_KEY, CONF_JWT_TOKEN
+from .const import CONF_JWT_TOKEN, CONF_MOBILE_KEY, DOMAIN
 from .coordinator import IndraDataUpdateCoordinator
+from .data import IndraConfigEntry, IndraRuntimeData
+from .services import async_setup_services
 
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.SENSOR, Platform.SWITCH, Platform.BINARY_SENSOR]
 
+# Set up from the UI only; there is no YAML configuration.
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the integration's actions, once, for all config entries."""
+    async_setup_services(hass)
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: IndraConfigEntry) -> bool:
     """Set up Indra EV Charger from a config entry."""
-    hass.data.setdefault(DOMAIN, {})
-
     # Create API client
     api = IndraApi(
         email=entry.data[CONF_EMAIL],
@@ -59,7 +69,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Fetch initial data
     await coordinator.async_config_entry_first_refresh()
 
-    hass.data[DOMAIN][entry.entry_id] = coordinator
+    entry.runtime_data = IndraRuntimeData(coordinator=coordinator)
 
     # Listen for options updates
     entry.async_on_unload(entry.add_update_listener(async_options_updated))
@@ -69,18 +79,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def async_options_updated(hass: HomeAssistant, entry: IndraConfigEntry) -> None:
     """Handle options update."""
-    coordinator: IndraDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
-    coordinator.update_interval_from_options()
+    entry.runtime_data.coordinator.update_interval_from_options()
     _LOGGER.info("Updated scan interval from options")
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: IndraConfigEntry) -> bool:
     """Unload a config entry."""
-    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-
-    if unload_ok:
-        hass.data[DOMAIN].pop(entry.entry_id)
-
-    return unload_ok
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

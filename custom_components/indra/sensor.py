@@ -9,7 +9,6 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     EntityCategory,
     UnitOfElectricCurrent,
@@ -19,14 +18,16 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
 from .coordinator import IndraDataUpdateCoordinator
+from .data import IndraConfigEntry
+from .entity import IndraEntity
 
 _LOGGER = logging.getLogger(__name__)
+
+# The coordinator does all polling, so entity updates need no limit.
+PARALLEL_UPDATES = 0
 
 
 # Status sensors from device properties
@@ -58,80 +59,52 @@ STATUS_SENSOR_DESCRIPTIONS = [
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: IndraConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up Indra sensors from a config entry."""
-    coordinator: IndraDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data.coordinator
 
     entities = []
-    for device_uid, device_data in coordinator.data.get("devices", {}).items():
-        device_info = device_data.get("device_info", {})
-
-        # Add status sensors
-        for description in STATUS_SENSOR_DESCRIPTIONS:
-            entities.append(
-                IndraStatusSensor(
-                    coordinator=coordinator,
-                    device_uid=device_uid,
-                    device_info=device_info,
-                    description=description,
-                )
-            )
-
-        # Add telemetry sensors
-        entities.extend([
-            IndraPowerSensor(coordinator, device_uid, device_info),
-            IndraCurrentSensor(coordinator, device_uid, device_info),
-            IndraVoltageSensor(coordinator, device_uid, device_info),
-            IndraTemperatureSensor(coordinator, device_uid, device_info),
-            IndraCurrentSessionEnergySensor(coordinator, device_uid, device_info),
-            IndraSessionEnergySensor(coordinator, device_uid, device_info),
-            IndraTotalEnergySensor(coordinator, device_uid, device_info),
-            IndraCtClampSensor(coordinator, device_uid, device_info),
-            IndraFrequencySensor(coordinator, device_uid, device_info),
-            IndraScheduleSensor(coordinator, device_uid, device_info),
-        ])
+    for device_uid in coordinator.data.get("devices", {}):
+        entities.extend(
+            IndraStatusSensor(coordinator, device_uid, description)
+            for description in STATUS_SENSOR_DESCRIPTIONS
+        )
+        entities.extend(
+            sensor_class(coordinator, device_uid) for sensor_class in FIXED_SENSORS
+        )
 
     async_add_entities(entities)
 
 
-def _get_device_info(device_uid: str, device_info: dict[str, Any]) -> DeviceInfo:
-    """Create device info for an entity."""
-    model = device_info.get("deviceModel", {})
-    return DeviceInfo(
-        identifiers={(DOMAIN, device_uid)},
-        name=f"Indra {model.get('deviceModel', 'Charger')}",
-        manufacturer="Indra",
-        model=f"{model.get('deviceModel', 'Smart PRO')} {model.get('deviceCapacity', 7)}kW",
-        sw_version=device_info.get("firmwareVersion"),
-    )
+class _FixedKeySensor(IndraEntity, SensorEntity):
+    """A sensor whose unique id suffix is set by its class."""
+
+    _key: str
+
+    def __init__(self, coordinator: IndraDataUpdateCoordinator, device_uid: str) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, device_uid, self._key)
 
 
-class IndraStatusSensor(CoordinatorEntity[IndraDataUpdateCoordinator], SensorEntity):
+class IndraStatusSensor(IndraEntity, SensorEntity):
     """Indra EV Charger status sensor."""
-
-    _attr_has_entity_name = True
 
     def __init__(
         self,
         coordinator: IndraDataUpdateCoordinator,
         device_uid: str,
-        device_info: dict[str, Any],
         description: SensorEntityDescription,
     ) -> None:
         """Initialize the sensor."""
-        super().__init__(coordinator)
+        super().__init__(coordinator, device_uid, description.key)
         self.entity_description = description
-        self._device_uid = device_uid
-        self._attr_unique_id = f"{device_uid}_{description.key}"
-        self._attr_device_info = _get_device_info(device_uid, device_info)
 
     @property
     def native_value(self) -> str | None:
         """Return the state of the sensor."""
-        device_data = self.coordinator.data.get("devices", {}).get(self._device_uid, {})
-        props = device_data.get("properties", {})
+        props = self.device_data.get("properties", {})
 
         key_map = {
             "charger_mode": "chargerMode",
@@ -147,33 +120,20 @@ class IndraStatusSensor(CoordinatorEntity[IndraDataUpdateCoordinator], SensorEnt
         return None
 
 
-class IndraPowerSensor(CoordinatorEntity[IndraDataUpdateCoordinator], SensorEntity):
+class IndraPowerSensor(_FixedKeySensor):
     """Indra charging power sensor."""
 
-    _attr_has_entity_name = True
     _attr_name = "Charging Power"
     _attr_device_class = SensorDeviceClass.POWER
     _attr_native_unit_of_measurement = UnitOfPower.KILO_WATT
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:flash"
-
-    def __init__(
-        self,
-        coordinator: IndraDataUpdateCoordinator,
-        device_uid: str,
-        device_info: dict[str, Any],
-    ) -> None:
-        """Initialize the sensor."""
-        super().__init__(coordinator)
-        self._device_uid = device_uid
-        self._attr_unique_id = f"{device_uid}_power"
-        self._attr_device_info = _get_device_info(device_uid, device_info)
+    _key = "power"
 
     @property
     def native_value(self) -> float | None:
         """Return the charging power in kW."""
-        device_data = self.coordinator.data.get("devices", {}).get(self._device_uid, {})
-        telemetry = device_data.get("device_telemetry", {})
+        telemetry = self.device_data.get("device_telemetry", {})
         data = telemetry.get("data", {})
 
         power_w = data.get("powerToEv")
@@ -182,33 +142,20 @@ class IndraPowerSensor(CoordinatorEntity[IndraDataUpdateCoordinator], SensorEnti
         return 0.0
 
 
-class IndraCurrentSensor(CoordinatorEntity[IndraDataUpdateCoordinator], SensorEntity):
+class IndraCurrentSensor(_FixedKeySensor):
     """Indra charging current sensor."""
 
-    _attr_has_entity_name = True
     _attr_name = "Charging Current"
     _attr_device_class = SensorDeviceClass.CURRENT
     _attr_native_unit_of_measurement = UnitOfElectricCurrent.AMPERE
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:current-ac"
-
-    def __init__(
-        self,
-        coordinator: IndraDataUpdateCoordinator,
-        device_uid: str,
-        device_info: dict[str, Any],
-    ) -> None:
-        """Initialize the sensor."""
-        super().__init__(coordinator)
-        self._device_uid = device_uid
-        self._attr_unique_id = f"{device_uid}_current"
-        self._attr_device_info = _get_device_info(device_uid, device_info)
+    _key = "current"
 
     @property
     def native_value(self) -> float | None:
         """Return the charging current in Amps."""
-        device_data = self.coordinator.data.get("devices", {}).get(self._device_uid, {})
-        telemetry = device_data.get("device_telemetry", {})
+        telemetry = self.device_data.get("device_telemetry", {})
         data = telemetry.get("data", {})
 
         current = data.get("current")
@@ -217,33 +164,20 @@ class IndraCurrentSensor(CoordinatorEntity[IndraDataUpdateCoordinator], SensorEn
         return 0.0
 
 
-class IndraVoltageSensor(CoordinatorEntity[IndraDataUpdateCoordinator], SensorEntity):
+class IndraVoltageSensor(_FixedKeySensor):
     """Indra voltage sensor."""
 
-    _attr_has_entity_name = True
     _attr_name = "Voltage"
     _attr_device_class = SensorDeviceClass.VOLTAGE
     _attr_native_unit_of_measurement = UnitOfElectricPotential.VOLT
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:sine-wave"
-
-    def __init__(
-        self,
-        coordinator: IndraDataUpdateCoordinator,
-        device_uid: str,
-        device_info: dict[str, Any],
-    ) -> None:
-        """Initialize the sensor."""
-        super().__init__(coordinator)
-        self._device_uid = device_uid
-        self._attr_unique_id = f"{device_uid}_voltage"
-        self._attr_device_info = _get_device_info(device_uid, device_info)
+    _key = "voltage"
 
     @property
     def native_value(self) -> float | None:
         """Return the voltage."""
-        device_data = self.coordinator.data.get("devices", {}).get(self._device_uid, {})
-        telemetry = device_data.get("device_telemetry", {})
+        telemetry = self.device_data.get("device_telemetry", {})
         data = telemetry.get("data", {})
 
         voltage = data.get("voltage")
@@ -252,33 +186,20 @@ class IndraVoltageSensor(CoordinatorEntity[IndraDataUpdateCoordinator], SensorEn
         return None
 
 
-class IndraTemperatureSensor(CoordinatorEntity[IndraDataUpdateCoordinator], SensorEntity):
+class IndraTemperatureSensor(_FixedKeySensor):
     """Indra temperature sensor."""
 
-    _attr_has_entity_name = True
     _attr_name = "Temperature"
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:thermometer"
-
-    def __init__(
-        self,
-        coordinator: IndraDataUpdateCoordinator,
-        device_uid: str,
-        device_info: dict[str, Any],
-    ) -> None:
-        """Initialize the sensor."""
-        super().__init__(coordinator)
-        self._device_uid = device_uid
-        self._attr_unique_id = f"{device_uid}_temperature"
-        self._attr_device_info = _get_device_info(device_uid, device_info)
+    _key = "temperature"
 
     @property
     def native_value(self) -> float | None:
         """Return the temperature."""
-        device_data = self.coordinator.data.get("devices", {}).get(self._device_uid, {})
-        telemetry = device_data.get("device_telemetry", {})
+        telemetry = self.device_data.get("device_telemetry", {})
         data = telemetry.get("data", {})
 
         temp = data.get("temp")
@@ -287,34 +208,21 @@ class IndraTemperatureSensor(CoordinatorEntity[IndraDataUpdateCoordinator], Sens
         return None
 
 
-class IndraCurrentSessionEnergySensor(CoordinatorEntity[IndraDataUpdateCoordinator], SensorEntity):
+class IndraCurrentSessionEnergySensor(_FixedKeySensor):
     """Indra current session energy - calculated from activeEnergyToEv delta since charging started."""
 
-    _attr_has_entity_name = True
     _attr_name = "Current Session Energy"
     _attr_device_class = SensorDeviceClass.ENERGY
     _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
     _attr_state_class = SensorStateClass.TOTAL
     _attr_icon = "mdi:battery-charging"
-
-    def __init__(
-        self,
-        coordinator: IndraDataUpdateCoordinator,
-        device_uid: str,
-        device_info: dict[str, Any],
-    ) -> None:
-        """Initialize the sensor."""
-        super().__init__(coordinator)
-        self._device_uid = device_uid
-        self._attr_unique_id = f"{device_uid}_current_session_energy"
-        self._attr_device_info = _get_device_info(device_uid, device_info)
+    _key = "current_session_energy"
 
     @property
     def native_value(self) -> float | None:
         """Return the current session energy in kWh."""
-        device_data = self.coordinator.data.get("devices", {}).get(self._device_uid, {})
-        baseline = device_data.get("session_energy_baseline")
-        telemetry = device_data.get("device_telemetry", {})
+        baseline = self.device_data.get("session_energy_baseline")
+        telemetry = self.device_data.get("device_telemetry", {})
         current_energy_wh = telemetry.get("data", {}).get("activeEnergyToEv")
 
         if baseline is not None and current_energy_wh is not None:
@@ -323,33 +231,20 @@ class IndraCurrentSessionEnergySensor(CoordinatorEntity[IndraDataUpdateCoordinat
         return 0.0
 
 
-class IndraSessionEnergySensor(CoordinatorEntity[IndraDataUpdateCoordinator], SensorEntity):
+class IndraSessionEnergySensor(_FixedKeySensor):
     """Indra session energy sensor - energy from the last completed charging session."""
 
-    _attr_has_entity_name = True
     _attr_name = "Last Session Energy"
     _attr_device_class = SensorDeviceClass.ENERGY
     _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
     _attr_state_class = SensorStateClass.TOTAL
     _attr_icon = "mdi:battery-charging"
-
-    def __init__(
-        self,
-        coordinator: IndraDataUpdateCoordinator,
-        device_uid: str,
-        device_info: dict[str, Any],
-    ) -> None:
-        """Initialize the sensor."""
-        super().__init__(coordinator)
-        self._device_uid = device_uid
-        self._attr_unique_id = f"{device_uid}_session_energy"
-        self._attr_device_info = _get_device_info(device_uid, device_info)
+    _key = "session_energy"
 
     @property
     def native_value(self) -> float | None:
         """Return the session energy in kWh."""
-        device_data = self.coordinator.data.get("devices", {}).get(self._device_uid, {})
-        txn = device_data.get("current_transaction")
+        txn = self.device_data.get("current_transaction")
 
         if txn:
             totals = txn.get("totals", {})
@@ -361,8 +256,7 @@ class IndraSessionEnergySensor(CoordinatorEntity[IndraDataUpdateCoordinator], Se
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return extra state attributes."""
-        device_data = self.coordinator.data.get("devices", {}).get(self._device_uid, {})
-        txn = device_data.get("current_transaction")
+        txn = self.device_data.get("current_transaction")
 
         if txn:
             totals = txn.get("totals", {})
@@ -374,33 +268,20 @@ class IndraSessionEnergySensor(CoordinatorEntity[IndraDataUpdateCoordinator], Se
         return {}
 
 
-class IndraTotalEnergySensor(CoordinatorEntity[IndraDataUpdateCoordinator], SensorEntity):
+class IndraTotalEnergySensor(_FixedKeySensor):
     """Indra total energy sensor - lifetime energy delivered."""
 
-    _attr_has_entity_name = True
     _attr_name = "Total Energy"
     _attr_device_class = SensorDeviceClass.ENERGY
     _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
     _attr_icon = "mdi:counter"
-
-    def __init__(
-        self,
-        coordinator: IndraDataUpdateCoordinator,
-        device_uid: str,
-        device_info: dict[str, Any],
-    ) -> None:
-        """Initialize the sensor."""
-        super().__init__(coordinator)
-        self._device_uid = device_uid
-        self._attr_unique_id = f"{device_uid}_total_energy"
-        self._attr_device_info = _get_device_info(device_uid, device_info)
+    _key = "total_energy"
 
     @property
     def native_value(self) -> float | None:
         """Return the total energy in kWh."""
-        device_data = self.coordinator.data.get("devices", {}).get(self._device_uid, {})
-        telemetry = device_data.get("device_telemetry", {})
+        telemetry = self.device_data.get("device_telemetry", {})
         data = telemetry.get("data", {})
 
         # activeEnergyToEv is in Wh
@@ -410,33 +291,20 @@ class IndraTotalEnergySensor(CoordinatorEntity[IndraDataUpdateCoordinator], Sens
         return None
 
 
-class IndraCtClampSensor(CoordinatorEntity[IndraDataUpdateCoordinator], SensorEntity):
+class IndraCtClampSensor(_FixedKeySensor):
     """Indra CT clamp sensor - grid power measurement."""
 
-    _attr_has_entity_name = True
     _attr_name = "Grid Power (CT Clamp)"
     _attr_device_class = SensorDeviceClass.POWER
     _attr_native_unit_of_measurement = UnitOfPower.KILO_WATT
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:transmission-tower"
-
-    def __init__(
-        self,
-        coordinator: IndraDataUpdateCoordinator,
-        device_uid: str,
-        device_info: dict[str, Any],
-    ) -> None:
-        """Initialize the sensor."""
-        super().__init__(coordinator)
-        self._device_uid = device_uid
-        self._attr_unique_id = f"{device_uid}_ct_clamp"
-        self._attr_device_info = _get_device_info(device_uid, device_info)
+    _key = "ct_clamp"
 
     @property
     def native_value(self) -> float | None:
         """Return the CT clamp power in kW."""
-        device_data = self.coordinator.data.get("devices", {}).get(self._device_uid, {})
-        telemetry = device_data.get("device_telemetry", {})
+        telemetry = self.device_data.get("device_telemetry", {})
         data = telemetry.get("data", {})
 
         ct_power_w = data.get("ctClamp")
@@ -445,34 +313,21 @@ class IndraCtClampSensor(CoordinatorEntity[IndraDataUpdateCoordinator], SensorEn
         return None
 
 
-class IndraFrequencySensor(CoordinatorEntity[IndraDataUpdateCoordinator], SensorEntity):
+class IndraFrequencySensor(_FixedKeySensor):
     """Indra grid frequency sensor."""
 
-    _attr_has_entity_name = True
     _attr_name = "Grid Frequency"
     _attr_device_class = SensorDeviceClass.FREQUENCY
     _attr_native_unit_of_measurement = "Hz"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:sine-wave"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-    def __init__(
-        self,
-        coordinator: IndraDataUpdateCoordinator,
-        device_uid: str,
-        device_info: dict[str, Any],
-    ) -> None:
-        """Initialize the sensor."""
-        super().__init__(coordinator)
-        self._device_uid = device_uid
-        self._attr_unique_id = f"{device_uid}_frequency"
-        self._attr_device_info = _get_device_info(device_uid, device_info)
+    _key = "frequency"
 
     @property
     def native_value(self) -> float | None:
         """Return the grid frequency in Hz."""
-        device_data = self.coordinator.data.get("devices", {}).get(self._device_uid, {})
-        telemetry = device_data.get("device_telemetry", {})
+        telemetry = self.device_data.get("device_telemetry", {})
         data = telemetry.get("data", {})
 
         freq = data.get("freq")
@@ -481,30 +336,17 @@ class IndraFrequencySensor(CoordinatorEntity[IndraDataUpdateCoordinator], Sensor
         return None
 
 
-class IndraScheduleSensor(CoordinatorEntity[IndraDataUpdateCoordinator], SensorEntity):
+class IndraScheduleSensor(_FixedKeySensor):
     """Indra charging schedule sensor."""
 
-    _attr_has_entity_name = True
     _attr_name = "Charging Schedule"
     _attr_icon = "mdi:calendar-clock"
-
-    def __init__(
-        self,
-        coordinator: IndraDataUpdateCoordinator,
-        device_uid: str,
-        device_info: dict[str, Any],
-    ) -> None:
-        """Initialize the sensor."""
-        super().__init__(coordinator)
-        self._device_uid = device_uid
-        self._attr_unique_id = f"{device_uid}_schedule"
-        self._attr_device_info = _get_device_info(device_uid, device_info)
+    _key = "schedule"
 
     @property
     def _schedule(self) -> dict[str, Any] | None:
         """Get the first (active) schedule."""
-        device_data = self.coordinator.data.get("devices", {}).get(self._device_uid, {})
-        schedules = device_data.get("schedules", [])
+        schedules = self.device_data.get("schedules", [])
         return schedules[0] if schedules else None
 
     @property
@@ -540,3 +382,17 @@ class IndraScheduleSensor(CoordinatorEntity[IndraDataUpdateCoordinator], SensorE
             "target_value": target.get("value"),
             "target_unit": target.get("unit"),
         }
+
+
+FIXED_SENSORS: tuple[type[_FixedKeySensor], ...] = (
+    IndraPowerSensor,
+    IndraCurrentSensor,
+    IndraVoltageSensor,
+    IndraTemperatureSensor,
+    IndraCurrentSessionEnergySensor,
+    IndraSessionEnergySensor,
+    IndraTotalEnergySensor,
+    IndraCtClampSensor,
+    IndraFrequencySensor,
+    IndraScheduleSensor,
+)

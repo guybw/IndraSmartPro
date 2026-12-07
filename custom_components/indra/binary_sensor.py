@@ -1,24 +1,25 @@
 """Binary sensor platform for Indra EV Charger."""
 
 import logging
-from typing import Any
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CABLE_STATES_UNPLUGGED, DOMAIN
+from .const import CABLE_STATES_UNPLUGGED
 from .coordinator import IndraDataUpdateCoordinator
+from .data import IndraConfigEntry
+from .entity import IndraEntity
 
 _LOGGER = logging.getLogger(__name__)
+
+# The coordinator does all polling, so entity updates need no limit.
+PARALLEL_UPDATES = 0
 
 
 # Binary sensor descriptions for device properties
@@ -75,66 +76,38 @@ BINARY_SENSOR_DESCRIPTIONS = [
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: IndraConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up Indra binary sensors from a config entry."""
-    coordinator: IndraDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data.coordinator
 
-    entities = []
-    for device_uid, device_data in coordinator.data.get("devices", {}).items():
-        device_info = device_data.get("device_info", {})
-
-        for description in BINARY_SENSOR_DESCRIPTIONS:
-            entities.append(
-                IndraBinarySensor(
-                    coordinator=coordinator,
-                    device_uid=device_uid,
-                    device_info=device_info,
-                    description=description,
-                )
-            )
-
-    async_add_entities(entities)
-
-
-def _get_device_info(device_uid: str, device_info: dict[str, Any]) -> DeviceInfo:
-    """Create device info for an entity."""
-    model = device_info.get("deviceModel", {})
-    return DeviceInfo(
-        identifiers={(DOMAIN, device_uid)},
-        name=f"Indra {model.get('deviceModel', 'Charger')}",
-        manufacturer="Indra",
-        model=f"{model.get('deviceModel', 'Smart PRO')} {model.get('deviceCapacity', 7)}kW",
-        sw_version=device_info.get("firmwareVersion"),
+    async_add_entities(
+        IndraBinarySensor(coordinator, device_uid, description)
+        for device_uid in coordinator.data.get("devices", {})
+        for description in BINARY_SENSOR_DESCRIPTIONS
     )
 
 
-class IndraBinarySensor(CoordinatorEntity[IndraDataUpdateCoordinator], BinarySensorEntity):
-    """Indra EV Charger binary sensor."""
 
-    _attr_has_entity_name = True
+class IndraBinarySensor(IndraEntity, BinarySensorEntity):
+    """Indra EV Charger binary sensor."""
 
     def __init__(
         self,
         coordinator: IndraDataUpdateCoordinator,
         device_uid: str,
-        device_info: dict[str, Any],
         description: BinarySensorEntityDescription,
     ) -> None:
         """Initialize the binary sensor."""
-        super().__init__(coordinator)
+        super().__init__(coordinator, device_uid, description.key)
         self.entity_description = description
-        self._device_uid = device_uid
-        self._attr_unique_id = f"{device_uid}_{description.key}"
-        self._attr_device_info = _get_device_info(device_uid, device_info)
 
     @property
     def is_on(self) -> bool | None:
         """Return true if the binary sensor is on."""
-        device_data = self.coordinator.data.get("devices", {}).get(self._device_uid, {})
-        props = device_data.get("properties", {})
-        telemetry = device_data.get("device_telemetry", {})
+        props = self.device_data.get("properties", {})
+        telemetry = self.device_data.get("device_telemetry", {})
 
         key = self.entity_description.key
 
