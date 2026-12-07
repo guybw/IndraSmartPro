@@ -282,6 +282,96 @@ async def test_reauth_cannot_connect_shows_error(
     assert result["errors"] == {"base": "cannot_connect"}
 
 
+# -- reconfiguring: a new login for the same account, while the old one works ----
+
+
+async def test_reconfigure_replaces_the_login_and_reloads(
+    hass: HomeAssistant, config_entry
+) -> None:
+    config_entry.add_to_hass(hass)
+    old_key = config_entry.data[CONF_MOBILE_KEY]
+    with login() as mocks, mock_api():
+        result = await config_entry.start_reconfigure_flow(hass)
+        assert (result["step_id"], result["errors"]) == ("reconfigure", {})
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"email": fixtures.EMAIL}
+        )
+        assert result["step_id"] == "verify"
+        result = await _press_submit(hass, result)
+        await hass.async_block_till_done()
+    assert (result["type"], result["reason"]) == (
+        FlowResultType.ABORT,
+        "reconfigure_successful",
+    )
+    mocks["request_magic_link"].assert_called_once()
+    assert config_entry.data[CONF_JWT_TOKEN] == NEW_TOKEN
+    assert config_entry.data[CONF_MOBILE_KEY] != old_key
+    assert config_entry.data["email"] == fixtures.EMAIL
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+
+
+async def test_reconfigure_form_starts_at_the_accounts_email(
+    hass: HomeAssistant, config_entry
+) -> None:
+    config_entry.add_to_hass(hass)
+    result = await config_entry.start_reconfigure_flow(hass)
+    suggested = next(
+        key.description["suggested_value"]
+        for key in result["data_schema"].schema
+        if key == "email"
+    )
+    assert suggested == fixtures.EMAIL
+
+
+async def test_reconfigure_with_another_email_aborts_without_sending_a_link(
+    hass: HomeAssistant, config_entry
+) -> None:
+    """A different email is a different account: add it as a new entry instead."""
+    config_entry.add_to_hass(hass)
+    old_data = dict(config_entry.data)
+    with login() as mocks:
+        result = await config_entry.start_reconfigure_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"email": "someone.else@example.com"}
+        )
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "wrong_account")
+    mocks["request_magic_link"].assert_not_called()
+    assert dict(config_entry.data) == old_data
+
+
+async def test_reconfigure_cannot_connect_shows_error_and_keeps_the_login(
+    hass: HomeAssistant, config_entry
+) -> None:
+    config_entry.add_to_hass(hass)
+    old_data = dict(config_entry.data)
+    with login(request_magic_link={"side_effect": IndraApiError("GET magic_link failed")}):
+        result = await config_entry.start_reconfigure_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"email": fixtures.EMAIL}
+        )
+    assert (result["step_id"], result["errors"]) == (
+        "reconfigure",
+        {"base": "cannot_connect"},
+    )
+    assert dict(config_entry.data) == old_data
+
+
+async def test_reconfigure_link_never_clicked_keeps_the_login(
+    hass: HomeAssistant, config_entry
+) -> None:
+    config_entry.add_to_hass(hass)
+    old_data = dict(config_entry.data)
+    with login(get_token={"return_value": None}):
+        result = await config_entry.start_reconfigure_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"email": fixtures.EMAIL}
+        )
+        result = await _press_submit(hass, result)
+    assert result["errors"] == {"base": "auth_timeout"}
+    assert dict(config_entry.data) == old_data
+
+
 # -- options ----------------------------------------------------------------------
 
 

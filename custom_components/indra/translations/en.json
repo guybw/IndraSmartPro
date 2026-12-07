@@ -18,6 +18,16 @@
       "reauth_confirm": {
         "title": "Log in to Indra again",
         "description": "Your Indra login for {email} has expired. Press Submit to send a new magic link to that address."
+      },
+      "reconfigure": {
+        "title": "Log in to Indra again",
+        "description": "Sends a new magic link to the account's email and replaces the saved login with the new one. Your entities and history are kept. Use this if you have logged out of the Indra app or want a fresh login.",
+        "data": {
+          "email": "Email"
+        },
+        "data_description": {
+          "email": "The email address of this account. A different email is a different account: add it as a new integration entry instead."
+        }
       }
     },
     "error": {
@@ -28,7 +38,9 @@
     },
     "abort": {
       "already_configured": "Account is already configured",
-      "reauth_successful": "Logged in again. The integration has been reloaded."
+      "reauth_successful": "Logged in again. The integration has been reloaded.",
+      "reconfigure_successful": "Logged in again. The integration has been reloaded.",
+      "wrong_account": "That email is a different Indra account. To add it, add the integration again; to change the login of this one, use its own email."
     }
   },
   "options": {

@@ -98,6 +98,35 @@ class IndraConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             description_placeholders={"email": self._email},
         )
 
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Log in again with a new magic link while the current login still works.
+
+        The email is asked for so the user can see which account this is, but
+        it must be the account's own: a different email is a different account
+        and belongs in a new entry, so it aborts before any link is sent.
+        """
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            self._email = user_input[CONF_EMAIL]
+            await self.async_set_unique_id(self._email)
+            self._abort_if_unique_id_mismatch(reason="wrong_account")
+
+            errors = await self._request_magic_link()
+            if not errors:
+                return await self.async_step_verify()
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                STEP_USER_DATA_SCHEMA, {CONF_EMAIL: entry.data[CONF_EMAIL]}
+            ),
+            errors=errors,
+        )
+
     async def _request_magic_link(self) -> dict[str, str]:
         """Ask Indra to email a magic link for self._email.
 
@@ -176,6 +205,12 @@ class IndraConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 self._get_reauth_entry(),
                 data_updates=login,
                 reason="reauth_successful",
+            )
+        if self.source == config_entries.SOURCE_RECONFIGURE:
+            return self.async_update_reload_and_abort(
+                self._get_reconfigure_entry(),
+                data_updates=login,
+                reason="reconfigure_successful",
             )
         return self.async_create_entry(
             title=f"Indra Charger ({self._email})",
