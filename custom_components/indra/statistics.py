@@ -10,6 +10,11 @@ power was drawn instead. It is never spread evenly over the session's
 duration: a car can stay plugged in for months (one real session lasted
 5308 hours) while charging for an hour or two.
 
+Those hours give each day's shape; Indra's daily report gives its total.
+Each local day's hours are scaled so they add up to the energy the daily
+report says was delivered that day, which also moves the energy of a
+session that ran past midnight onto the days it was drawn.
+
 An import covers the hours from its start date on, whichever session the
 energy came from, and rewrites every row in that window. The cumulative
 sum continues from the last row before the window, so importing again,
@@ -23,7 +28,7 @@ import logging
 import math
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import voluptuous as vol
@@ -71,6 +76,8 @@ MONTHS_PER_YEAR = 12
 SESSION_LOOKBACK = timedelta(days=31)
 # Where to search from for the last row before the import window.
 STATISTICS_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+# Where a day's report energy goes when no session put any hours on it.
+LOCAL_NOON = time(12)
 
 IMPORT_STATISTICS_SCHEMA = vol.Schema(
     {
@@ -228,6 +235,77 @@ async def _async_energy_by_device(
     return energy
 
 
+def _local_day(hour: datetime) -> date:
+    return dt_util.as_local(hour).date()
+
+
+def _local_noon(day: date) -> datetime:
+    """The UTC hour holding noon of ``day`` in Home Assistant's zone."""
+    return _floor_to_hour(datetime.combine(day, LOCAL_NOON, dt_util.get_default_time_zone()))
+
+
+def _energy_by_local_day(
+    energy: Mapping[str, Mapping[datetime, float]],
+) -> dict[date, float]:
+    totals: dict[date, float] = defaultdict(float)
+    for energy_by_hour in energy.values():
+        for hour, kwh in energy_by_hour.items():
+            totals[_local_day(hour)] += kwh
+    return totals
+
+
+def _add_report_only_days(
+    scaled: dict[str, dict[datetime, float]],
+    reports: Mapping[date, float | None],
+    day_totals: Mapping[date, float],
+    charger_uid: str | None,
+) -> None:
+    """Put report energy for days with no session hours at local noon."""
+    if charger_uid is None:
+        return
+    for day, report_kwh in reports.items():
+        if report_kwh and not day_totals.get(day, 0.0) > 0:
+            energy_by_hour = scaled.setdefault(charger_uid, {})
+            noon = _local_noon(day)
+            energy_by_hour[noon] = energy_by_hour.get(noon, 0.0) + report_kwh
+
+
+def scale_to_daily_reports(
+    energy: Mapping[str, Mapping[datetime, float]],
+    reports: Mapping[date, float | None],
+    charger_uid: str | None,
+) -> dict[str, dict[datetime, float]]:
+    """Make each local day's hours add up to that day's report energy.
+
+    Every hour of a reported day, on every charger, is scaled by the same
+    factor, so the within-day shape is kept. A day without a report (None)
+    is left as it is. Report energy on a day with no session hours goes to
+    local noon on ``charger_uid``; with no single charger to give it to, it
+    is left out.
+    """
+    day_totals = _energy_by_local_day(energy)
+    factors = {
+        day: report_kwh / day_totals[day]
+        for day, report_kwh in reports.items()
+        if report_kwh is not None and day_totals.get(day, 0.0) > 0
+    }
+    scaled = {
+        device_uid: {
+            hour: kwh * factors.get(_local_day(hour), 1.0)
+            for hour, kwh in energy_by_hour.items()
+        }
+        for device_uid, energy_by_hour in energy.items()
+    }
+    _add_report_only_days(scaled, reports, day_totals, charger_uid)
+    return scaled
+
+
+def _only_charger(entry: IndraConfigEntry) -> str | None:
+    """The account's charger, if it has exactly one."""
+    devices = (entry.runtime_data.coordinator.data or {}).get("devices", {})
+    return next(iter(devices)) if len(devices) == 1 else None
+
+
 async def _async_write_device_rows(
     hass: HomeAssistant,
     device_uid: str,
@@ -259,13 +337,19 @@ async def async_import_statistics(
     for a response that could not be read.
     """
     runtime = entry.runtime_data
+    today = dt_util.now().date()
     sessions = await runtime.history.async_get_sessions(
-        start_date - SESSION_LOOKBACK, dt_util.now().date()
+        start_date - SESSION_LOOKBACK, today
     )
     window_start = _window_start(start_date)
     energy = await _async_energy_by_device(
         hass, runtime.coordinator.api, sessions, window_start
     )
+    # Today's report is still growing and its noon may be in the future.
+    reports = await runtime.reports.async_daily_energy(
+        start_date, today - timedelta(days=1)
+    )
+    energy = scale_to_daily_reports(energy, reports, _only_charger(entry))
     for device_uid, energy_by_hour in energy.items():
         await _async_write_device_rows(hass, device_uid, energy_by_hour, window_start)
 

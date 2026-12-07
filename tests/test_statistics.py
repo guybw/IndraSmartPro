@@ -35,9 +35,11 @@ from custom_components.indra.statistics import (
     cumulative_rows,
     default_start_date,
     hourly_energy,
+    scale_to_daily_reports,
     statistic_id_for,
 )
 
+from . import fixtures
 from .conftest import mock_api
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sessions.jsonl"
@@ -80,9 +82,20 @@ def _utc(text: str) -> datetime:
 class FakeHistoryApi:
     """Answers the index, transaction and telemetry calls from records."""
 
-    def __init__(self, records: list[dict], telemetry: dict | None = None) -> None:
+    def __init__(
+        self,
+        records: list[dict],
+        telemetry: dict | None = None,
+        daily_kwh: dict[date, float] | None = None,
+    ) -> None:
         self.records = {r["id"]: r for r in records}
         self.telemetry = telemetry or {}
+        self.daily_kwh = daily_kwh or {}
+
+    def daily_report(self, day: date) -> dict | None:
+        if day not in self.daily_kwh:
+            return None
+        return {"date": day.isoformat(), "totals": {"energyKwh": self.daily_kwh[day]}}
 
     def index(self, year: int, month: int) -> list[dict]:
         listed = []
@@ -101,6 +114,7 @@ class FakeHistoryApi:
             "get_transaction_telemetry": {
                 "side_effect": lambda session_id: self.telemetry.get(session_id, [])
             },
+            "get_daily_report": {"side_effect": self.daily_report},
             **extra,
         }
 
@@ -178,6 +192,20 @@ def test_cumulative_rows_continue_from_the_previous_sum_in_hour_order() -> None:
     ]
 
 
+def test_every_charger_on_a_reported_day_is_scaled_by_the_same_factor() -> None:
+    """The report is account-wide, so chargers keep their shares of the day."""
+    first, second = datetime(2026, 12, 1, 9, tzinfo=UTC), datetime(2026, 12, 1, 18, tzinfo=UTC)
+    energy = {"a": {first: 1.0}, "b": {second: 3.0}}
+
+    scaled = scale_to_daily_reports(energy, {date(2026, 12, 1): 8.0}, charger_uid=None)
+
+    assert scaled == {"a": {first: 2.0}, "b": {second: 6.0}}
+
+
+def test_report_only_days_are_left_out_without_a_single_charger() -> None:
+    assert scale_to_daily_reports({}, {date(2026, 12, 1): 8.0}, charger_uid=None) == {}
+
+
 @pytest.mark.parametrize(
     ("today", "expected"),
     [
@@ -221,18 +249,18 @@ async def _import(hass: HomeAssistant, **data) -> None:
     await async_wait_recording_done(hass)
 
 
-async def _rows(hass: HomeAssistant) -> list[dict]:
+async def _rows(hass: HomeAssistant, statistic_id: str = STATISTIC_ID) -> list[dict]:
     result = await get_instance(hass).async_add_executor_job(
         statistics_during_period,
         hass,
         EPOCH,
         None,
-        {STATISTIC_ID},
+        {statistic_id},
         "hour",
         None,
         {"sum", "state"},
     )
-    return result.get(STATISTIC_ID, [])
+    return result.get(statistic_id, [])
 
 
 def _finished_energy(records: list[dict]) -> float:
@@ -509,6 +537,139 @@ async def test_sessions_without_a_device_are_not_imported(london, config_entry) 
         await _import(london)
 
     assert await _rows(london) == []
+
+
+# -- agreeing with Indra's daily reports -------------------------------------------
+
+
+async def _import_and_read(
+    hass: HomeAssistant, entry: MockConfigEntry, api: FakeHistoryApi, **data
+) -> list[tuple[datetime, float]]:
+    with mock_api(**api.overrides()):
+        await _setup(hass, entry)
+        await _import(hass, **data)
+    return _hours_and_sums(await _rows(hass))
+
+
+async def test_a_days_hours_are_scaled_to_its_daily_report(london, config_entry) -> None:
+    """The within-day shape stays; the day's total becomes Indra's figure."""
+    records = [
+        _record(_uid(1), "2026-12-01T20:00:00Z", "2026-12-01T21:00:00Z", kwh=4),
+        _record(_uid(2), "2026-12-01T22:00:00Z", "2026-12-01T23:00:00Z", kwh=6),
+    ]
+    api = FakeHistoryApi(records, daily_kwh={date(2026, 12, 1): 15})
+
+    rows = await _import_and_read(london, config_entry, api, start_date="2026-12-01")
+
+    assert rows == [
+        (datetime(2026, 12, 1, 20, tzinfo=UTC), pytest.approx(6)),
+        (datetime(2026, 12, 1, 22, tzinfo=UTC), pytest.approx(15)),
+    ]
+
+
+async def test_a_day_without_a_report_keeps_its_session_hours(london, config_entry) -> None:
+    records = [
+        _record(_uid(1), "2026-12-01T20:00:00Z", "2026-12-01T21:00:00Z", kwh=4),
+        _record(_uid(2), "2026-12-02T20:00:00Z", "2026-12-02T21:00:00Z", kwh=6),
+    ]
+    api = FakeHistoryApi(records, daily_kwh={date(2026, 12, 2): 3})
+
+    rows = await _import_and_read(london, config_entry, api, start_date="2026-12-01")
+
+    assert rows == [
+        (datetime(2026, 12, 1, 20, tzinfo=UTC), pytest.approx(4)),
+        (datetime(2026, 12, 2, 20, tzinfo=UTC), pytest.approx(7)),
+    ]
+
+
+async def _noon_rows(
+    hass: HomeAssistant, entry: MockConfigEntry, day: date, kwh: float
+) -> list[tuple[datetime, float]]:
+    """Rows on the account's only charger after importing a report-only day."""
+    with mock_api(**FakeHistoryApi([], daily_kwh={day: kwh}).overrides()):
+        await _setup(hass, entry)
+        await _import(hass, start_date=day.isoformat())
+    return _hours_and_sums(await _rows(hass, statistic_id_for(fixtures.DEVICE_UID)))
+
+
+async def test_report_energy_on_a_day_without_sessions_goes_to_local_noon(
+    london, config_entry
+) -> None:
+    """In July, London noon is 11:00 UTC."""
+    rows = await _noon_rows(london, config_entry, date(2026, 7, 15), 5.5)
+
+    assert rows == [(datetime(2026, 7, 15, 11, tzinfo=UTC), pytest.approx(5.5))]
+
+
+async def test_noon_on_the_spring_clock_change_is_still_local_noon(
+    london, config_entry
+) -> None:
+    """29 Mar 2026 starts in GMT and ends in BST; its noon is 11:00 UTC."""
+    rows = await _noon_rows(london, config_entry, date(2026, 3, 29), 2)
+
+    assert rows == [(datetime(2026, 3, 29, 11, tzinfo=UTC), pytest.approx(2))]
+
+
+async def test_days_are_local_days_across_clock_changes(london, config_entry) -> None:
+    """25 Oct 2026 has 25 hours in London: 23:00 UTC on the 24th to 00:00 on the 26th."""
+    records = [
+        # 23:30 BST on the 24th: not part of the 25th's report.
+        _record(_uid(1), "2026-10-24T22:30:00Z", "2026-10-24T22:45:00Z", kwh=1),
+        # 00:30 BST and 23:30 GMT, both on the 25th.
+        _record(_uid(2), "2026-10-24T23:30:00Z", "2026-10-24T23:45:00Z", kwh=2),
+        _record(_uid(3), "2026-10-25T23:30:00Z", "2026-10-25T23:45:00Z", kwh=3),
+    ]
+    api = FakeHistoryApi(records, daily_kwh={date(2026, 10, 25): 10})
+
+    rows = await _import_and_read(london, config_entry, api, start_date="2026-10-24")
+
+    assert rows == [
+        (datetime(2026, 10, 24, 22, tzinfo=UTC), pytest.approx(1)),
+        (datetime(2026, 10, 24, 23, tzinfo=UTC), pytest.approx(1 + 4)),
+        (datetime(2026, 10, 25, 23, tzinfo=UTC), pytest.approx(1 + 4 + 6)),
+    ]
+
+
+async def test_a_later_start_with_reports_matches_a_full_import(
+    london, config_entry
+) -> None:
+    records = [
+        _record(_uid(1), "2026-11-30T20:00:00Z", "2026-11-30T21:00:00Z", kwh=4),
+        _record(_uid(2), "2026-12-01T20:00:00Z", "2026-12-01T22:00:00Z", kwh=5),
+    ]
+    reports = {date(2026, 11, 30): 4.5, date(2026, 12, 1): 6, date(2026, 12, 2): 1}
+
+    full, partial = await _full_then_from(
+        london, config_entry, FakeHistoryApi(records, daily_kwh=reports), "2026-12-01"
+    )
+
+    assert _hours_and_sums(partial) == _hours_and_sums(full)
+
+
+async def test_a_reimport_fetches_only_the_reports_that_can_still_change(
+    london, config_entry
+) -> None:
+    """Today is 6 Dec: today is never read, and days before the 4th are cached."""
+    with mock_api(**FakeHistoryApi([]).overrides()) as mocks:
+        await _setup(london, config_entry)
+        await _import(london, start_date="2026-11-01")
+        mocks["get_daily_report"].reset_mock()
+        await _import(london, start_date="2026-11-01")
+
+    fetched = [call.args[0] for call in mocks["get_daily_report"].call_args_list]
+    assert fetched == [date(2026, 12, 4), date(2026, 12, 5)]
+
+
+async def test_a_malformed_daily_report_is_reported_as_an_error(
+    london, config_entry
+) -> None:
+    broken = {"side_effect": lambda day: {"totals": {"energyKwh": "lots"}}}
+    with mock_api(**FakeHistoryApi([]).overrides(get_daily_report=broken)):
+        await _setup(london, config_entry)
+        with pytest.raises(HomeAssistantError) as err:
+            await _import(london, start_date="2026-12-01")
+
+    assert err.value.translation_key == "statistics_malformed_response"
 
 
 # -- choosing the config entry ------------------------------------------------------

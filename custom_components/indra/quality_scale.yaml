@@ -44,7 +44,7 @@ rules:
     comment: IndraEntity sets _attr_has_entity_name for every entity.
   runtime-data:
     status: done
-    comment: The coordinator, session history and history coordinator are kept in entry.runtime_data (IndraRuntimeData).
+    comment: The coordinator, session history, history coordinator and report reader are kept in entry.runtime_data (IndraRuntimeData).
   test-before-configure:
     status: done
     comment: The config flow completes the magic-link login and lists devices before creating the entry.

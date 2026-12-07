@@ -86,6 +86,8 @@ def mock_api(scenario: dict | None = None, **overrides):
         "get_schedules": {"return_value": data["schedules"]},
         "get_transaction_index": {"return_value": []},
         "get_transaction": {"return_value": None},
+        "get_daily_report": {"return_value": None},
+        "get_monthly_report": {"return_value": None},
         "start_boost": {"return_value": True},
         "stop_boost": {"return_value": True},
         "lock_charger": {"return_value": True},

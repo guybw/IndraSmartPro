@@ -182,6 +182,8 @@ data:
 
 Each session's energy is counted in the hour it started. If Indra has power readings for the session, the energy is split across the hours in proportion to the power drawn in each. It is never spread evenly over the time the car was plugged in, because a session can stay open for weeks.
 
+Each day's total then comes from Indra's daily report, which counts energy on the day it was delivered. The hours on that day keep their shape but are scaled so they add up to the report. A day with report energy but no session goes into the hour holding noon. A day Indra has no report for keeps the session figures. Today is left unscaled until a later import, because its report is still growing. Past days' reports are stored locally, so a second import only downloads the last two days again. With more than one charger on the account, every charger's hours on a day are scaled by the same factor, and report energy on a day with no session is left out because it cannot be given to one charger.
+
 An import covers the hours from its start date on. A session that started up to 31 days before that date still counts for the hours it drew power inside the import. Energy drawn before the start date is not imported. Sessions still in progress are skipped and picked up by the next import. Running the import again, from the same or a later date, gives the same figures and does not count anything twice. If Indra's power readings for a session change between imports, the hours are moved to match.
 
 ### `indra.pause_charging`, `indra.resume_charging` and `indra.interrupt_charging`
