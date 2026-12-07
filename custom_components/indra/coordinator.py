@@ -1,5 +1,6 @@
 """Data coordinator for Indra EV Charger."""
 
+import asyncio
 import logging
 from datetime import timedelta
 from typing import Any
@@ -160,11 +161,13 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         devices = await self.hass.async_add_executor_job(self.api.get_devices)
         self.devices = devices
 
+        # Chargers are independent, so they are polled at the same time.
+        fetched = await asyncio.gather(*(self._fetch_device(d) for d in devices))
+
         data: dict[str, Any] = {"devices": {}}
         baselines_changed = False
-        for device in devices:
+        for device, device_data in zip(devices, fetched, strict=True):
             device_uid = device.get("deviceUID")
-            device_data = await self._fetch_device(device)
             baselines_changed |= self._track_session_baseline(device_uid, device_data)
             device_data["session_energy_baseline"] = self._session_baselines.get(
                 device_uid
@@ -182,12 +185,19 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         location_uid = device.get("location", {}).get("locationUID")
         run = self.hass.async_add_executor_job
 
-        props = await run(self.api.get_device_properties, device_uid)
-        telemetry = await run(self.api.get_telemetry, location_uid) if location_uid else {}
-        solar = await run(self.api.get_solar_status, device_uid)
-        device_telemetry = await run(self.api.get_device_telemetry, device_uid)
-        current_txn = await run(self.api.get_current_transaction, device_uid)
-        all_schedules = await run(self.api.get_schedules)
+        # None of these depends on another, and each can take up to
+        # REQUEST_TIMEOUT, so they are made at the same time. The first
+        # error raised reaches _async_update_data unchanged.
+        props, telemetry, solar, device_telemetry, current_txn, all_schedules = (
+            await asyncio.gather(
+                run(self.api.get_device_properties, device_uid),
+                self._location_telemetry_job(location_uid),
+                run(self.api.get_solar_status, device_uid),
+                run(self.api.get_device_telemetry, device_uid),
+                run(self.api.get_current_transaction, device_uid),
+                run(self.api.get_schedules),
+            )
+        )
 
         return {
             "device_info": device,
@@ -198,6 +208,18 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "solar": solar,
             "schedules": [s for s in all_schedules if s.get("deviceUId") == device_uid],
         }
+
+    def _location_telemetry_job(self, location_uid: str | None) -> asyncio.Future:
+        """The installation's telemetry, or nothing for a charger with no location.
+
+        A future rather than a coroutine, so nothing is left un-awaited when
+        another call in the same gather raises before the gather starts.
+        """
+        if location_uid:
+            return self.hass.async_add_executor_job(self.api.get_telemetry, location_uid)
+        no_location = self.hass.loop.create_future()
+        no_location.set_result({})
+        return no_location
 
     def _track_session_baseline(self, device_uid: str, device_data: dict[str, Any]) -> bool:
         """Reset the session energy baseline on plug-in and unplug.

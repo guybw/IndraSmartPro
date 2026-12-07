@@ -50,7 +50,7 @@ rules:
     comment: The config flow completes the magic-link login and lists devices before creating the entry.
   test-before-setup:
     status: done
-    comment: Setup validates the token, raising ConfigEntryNotReady or ConfigEntryAuthFailed, then runs the first refresh.
+    comment: Setup validates the token, raising ConfigEntryNotReady or ConfigEntryAuthFailed, then runs the charger first refresh; the monthly history is read in the background.
   unique-config-entry:
     status: done
     comment: The account email is the unique id; a second entry for it is aborted.

@@ -2,6 +2,30 @@
 
 Decisions that must not be unknowingly regressed. Newest first.
 
+## 2026-12-07: setup does not wait for the history; per-charger calls run together
+
+Setup on the live Pi took about 5 minutes. It waited for the charger's first poll (six
+calls per charger, one after another, each allowed `REQUEST_TIMEOUT` = 30 s) and then
+for the monthly history (an index call per month plus one call per session).
+
+**The history's first read is a background task** (`entry.async_create_background_task`).
+The entry reaches LOADED once the charger poll is done; "Energy this month" and "Energy
+last month" are unavailable until the history read finishes. Do not move it back in
+front of the platform setup to "avoid unavailable sensors": that is the 5 minutes.
+
+**A charger's six calls, and the chargers themselves, run at the same time**
+(`asyncio.gather` of executor jobs). A poll now takes as long as its slowest call, not
+the sum. Errors are unchanged: the first exception from the gather reaches
+`_async_update_data`, which still refreshes a rejected token once and polls again, and
+maps API and malformed-response errors to `UpdateFailed`. Calls still in flight when one
+fails finish in their threads and are discarded. All calls share one `requests.Session`;
+its connection pool is thread-safe and allows 10 connections per host, more than one
+charger's six. `tests/test_setup_speed.py` proves the overlap with a barrier that only
+opens once every call has started.
+
+The 5 minutes is the user's observation, not a timed measurement; neither change has
+been timed on the Pi yet.
+
 ## 2026-12-06: what the live API showed (read-only probes from the HA host)
 
 **Monthly sensors count sessions by start date, not `/api/reports/monthly`.** The two

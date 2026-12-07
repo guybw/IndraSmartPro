@@ -25,6 +25,8 @@ _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.SENSOR, Platform.SWITCH, Platform.BINARY_SENSOR]
 
+HISTORY_FIRST_REFRESH_TASK = f"{DOMAIN} history first refresh"
+
 # Set up from the UI only; there is no YAML configuration.
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -80,9 +82,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: IndraConfigEntry) -> boo
         hass, api, Store(hass, SESSIONS_STORAGE_VERSION, SESSIONS_STORAGE_KEY)
     )
     history_coordinator = IndraHistoryCoordinator(hass, entry, history)
-    # The monthly totals are extras: if the history cannot be read, the
-    # charger still loads and those sensors stay unavailable until it can.
-    await history_coordinator.async_refresh()
+    # The monthly totals are extras, and reading them takes one call per
+    # session, so setup does not wait: those sensors stay unavailable until
+    # the first read finishes, or until it succeeds after a failure.
+    entry.async_create_background_task(
+        hass, history_coordinator.async_refresh(), HISTORY_FIRST_REFRESH_TASK
+    )
 
     entry.runtime_data = IndraRuntimeData(
         coordinator=coordinator,
