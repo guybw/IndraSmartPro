@@ -277,3 +277,28 @@ async def test_registering_the_action_needs_no_loaded_entry(hass: HomeAssistant)
     async_register_history_services(hass)
 
     assert hass.services.has_service(DOMAIN, SERVICE_GET_SESSIONS)
+
+
+async def test_a_rejected_token_is_renewed_and_the_read_retried(london, loaded) -> None:
+    """A token a refresh can renew must not send the user through the email login."""
+    coordinator = loaded.runtime_data.coordinator
+    with (
+        _history_raises(loaded, [IndraAuthError("expired"), []]),
+        patch.object(coordinator, "async_refresh_rejected_token", return_value=True) as refresh,
+    ):
+        response = await _get_sessions(london, start_date=FEB_1, end_date=FEB_28)
+    await london.async_block_till_done()
+
+    assert response["sessions"] == []
+    refresh.assert_awaited_once()
+    assert not list(loaded.async_get_active_flows(london, {SOURCE_REAUTH}))
+
+
+async def test_each_account_keeps_its_own_session_cache(london, loaded, hass_storage) -> None:
+    """A second account must not overwrite this account's cached sessions."""
+    await _get_sessions(london, start_date=FEB_1, end_date=FEB_28)
+    await london.async_block_till_done()
+
+    own = hass_storage.get(f"indra_sessions.{loaded.entry_id}", {}).get("data", {})
+    assert own.get("sessions")
+    assert "indra_sessions" not in hass_storage

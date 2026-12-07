@@ -2,6 +2,39 @@
 
 Decisions that must not be unknowingly regressed. Newest first.
 
+## 2026-12-07: fixes from the review of layers 03-07
+
+A cloud review of layers 03-07 raised 8 findings. All 8 were still present at layer 15 (checked by
+reading the code). Anthony approved fixing 1-5 on 2026-12-07. Each fix has a test that failed first.
+
+1. **An in-progress session no longer hides the rest of the range.** If a record fails to parse
+   and its `end` is null, `SessionHistory._async_fetch` logs it at debug level and skips it. Before
+   this, the month sensors went unavailable for the whole of a charge. A finished record that fails
+   to parse still raises, so a real format change stays loud.
+2. **`get_sessions` and `import_statistics` renew a rejected token once before asking for a new
+   login.** They now use `command_services.async_run_with_token_refresh`, the same as the charger
+   commands. A token Indra will not renew starts reauth. For the import that error is the new key
+   `statistics_auth_failed`; it used to be reported as `statistics_api_error`. A retried import
+   reruns from the start, which is safe because an import rewrites the same rows.
+3. **Each account has its own caches**: `indra_sessions.<entry id>` and
+   `indra_daily_reports.<entry id>`. Setup deletes the old shared `indra_sessions` and
+   `indra_daily_reports` files. They are caches, so the first read after upgrading downloads the
+   history again (one call per session).
+4. **`import_statistics` uses 2024-01-01 (`EARLIEST_START_DATE`) when given an earlier start
+   date**, so an import from 2000-01-01 no longer reads 300 empty months of the index.
+5. **Statistic ids are lowercase whatever case Indra sends uids in.** Home Assistant rejects
+   uppercase ids. On the live install, 1 of 1 `indra:` statistic id was already lowercase
+   (2026-12-07, websocket `recorder/list_statistic_ids`, 263 ids in all), so it keeps its id.
+
+**Deferred to follow-up work (not built):**
+
+6. Telemetry is fetched again on every import. There is no cache for it.
+7. `_async_sum_before` searches from 1970. A bounded query, or one for the last row, would be
+   cheaper.
+8. `IndraMonthSensor` duplicates `IndraEntity`. Making `IndraEntity` generic would remove the copy.
+9. Found while fixing 3: the coordinator's `indra_session_baselines` Store (`coordinator.py`) is
+   also shared by every account. With two accounts loaded, each one overwrites the other's save.
+
 ## 2026-12-07: reconfigure logs in again for the same account only
 
 Decided by Anthony on 2026-12-07 ("1 reconfigure step is best"), in place of a repair issue.

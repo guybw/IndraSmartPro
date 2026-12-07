@@ -29,6 +29,7 @@ import math
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime, time, timedelta
+from functools import partial
 from typing import Any
 
 import voluptuous as vol
@@ -49,7 +50,8 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
-from .api import IndraApi, IndraApiError
+from .api import IndraApi, IndraApiError, IndraAuthError
+from .command_services import async_run_with_token_refresh
 from .const import DOMAIN
 from .coordinator import MALFORMED_RESPONSE_ERRORS
 from .data import IndraConfigEntry
@@ -90,7 +92,8 @@ IMPORT_STATISTICS_SCHEMA = vol.Schema(
 
 def statistic_id_for(device_uid: str) -> str:
     """The external statistic id holding one charger's charging energy."""
-    return f"{DOMAIN}:charging_energy_{device_uid.replace('-', '_')}"
+    # Statistic ids must be lowercase; Indra may send uids in either case.
+    return f"{DOMAIN}:charging_energy_{device_uid.lower().replace('-', '_')}"
 
 
 def statistic_metadata(device_uid: str) -> StatisticMetaData:
@@ -366,8 +369,19 @@ async def _async_handle_import(call: ServiceCall) -> None:
     start_date = call.data.get(ATTR_START_DATE) or default_start_date(today)
     if start_date > today:
         raise _validation_error("import_start_in_future")
+    # Indra keeps no history before EARLIEST_START_DATE; reading from earlier
+    # would only walk empty months of the index.
+    start_date = max(start_date, EARLIEST_START_DATE)
     try:
-        await async_import_statistics(hass, entry, start_date)
+        # A whole import is safe to repeat: it rewrites the same rows.
+        await async_run_with_token_refresh(
+            entry, partial(async_import_statistics, hass, entry, start_date)
+        )
+    except IndraAuthError as err:
+        entry.async_start_reauth(hass)
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="statistics_auth_failed"
+        ) from err
     except IndraApiError as err:
         raise HomeAssistantError(
             translation_domain=DOMAIN, translation_key="statistics_api_error"

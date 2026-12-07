@@ -123,8 +123,8 @@ All data comes from Indra's cloud, not from the charger on your network. Home As
 
 Deleting the integration removes its devices and entities. These stay behind:
 
-- **`.storage/indra_sessions`**: the cached charging history (finished sessions, so they are not downloaded again).
-- **`.storage/indra_daily_reports`**: the cached daily energy reports the statistics import scales to.
+- **`.storage/indra_sessions.<entry id>`**: the cached charging history (finished sessions, so they are not downloaded again), one file per account.
+- **`.storage/indra_daily_reports.<entry id>`**: the cached daily energy reports the statistics import scales to, one file per account.
 - **`.storage/indra_session_baselines`**: the energy reading at plug-in, used for **Current Session Energy**.
 - **Imported statistics** (`indra:charging_energy_<charger id>`), and their place in the Energy dashboard.
 
@@ -332,7 +332,7 @@ The charger's entities go unavailable when a poll of Indra's cloud fails, and co
 Indra did not accept the command, or could not be reached. Try again, or try the same thing in the Indra app. If the error says the login has expired, follow the log-in prompt above.
 
 ### Home Assistant is slow to start, or the integration retries setup
-Setup waits for the first poll and for this month's and last month's charging history. Each request to Indra can take up to 30 seconds before it gives up. The first start after installing downloads every session in those two months; later starts use the copy kept in `.storage/indra_sessions`. If Indra cannot be reached, Home Assistant keeps retrying the setup in the background until it can.
+Setup waits for the first poll and for this month's and last month's charging history. Each request to Indra can take up to 30 seconds before it gives up. The first start after installing downloads every session in those two months; later starts use the copy kept in `.storage/indra_sessions.<entry id>`. If Indra cannot be reached, Home Assistant keeps retrying the setup in the background until it can.
 
 ### Energy totals differ from Indra's monthly report
 The monthly sensors, `indra.get_sessions` and the imported statistics add up the sessions that started in each month, like the list of charges in the Indra app. Indra's monthly report appears to count energy on the day it was delivered, so a session that runs past midnight at the end of a month lands in a different month there. The totals can differ by tens of kWh: February 2026 was 411.49 kWh in one live report against 357.6 kWh for the sessions that started in February. Neither figure is wrong; they count different things.

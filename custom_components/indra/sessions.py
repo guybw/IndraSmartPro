@@ -10,7 +10,7 @@ a Home Assistant Store and not fetched again.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -272,7 +272,15 @@ class SessionHistory:
         if raw is None:
             _LOGGER.debug("Session %s is listed but has no record; skipping", session_id)
             return None
-        session = ChargingSession.from_api(raw)
+        try:
+            session = ChargingSession.from_api(raw)
+        except ValueError:
+            # A charge in progress can lack its totals until it ends; one such
+            # record must not hide every finished session in the range.
+            if isinstance(raw, Mapping) and raw.get("end") is None:
+                _LOGGER.debug("Session %s is still in progress and unreadable; skipping", session_id)
+                return None
+            raise
         if session.is_final(dt_util.utcnow()):
             self._cache[session.id] = session
             self._records[session.id] = raw

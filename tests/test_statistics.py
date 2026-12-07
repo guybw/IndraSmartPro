@@ -5,6 +5,7 @@ import math
 from functools import partial
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -15,7 +16,7 @@ from homeassistant.components.recorder.statistics import (
     statistics_during_period,
 )
 from homeassistant.components.recorder.util import get_instance
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -23,7 +24,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from custom_components.indra.api import IndraApiError
+from custom_components.indra.api import IndraApiError, IndraAuthError
 from custom_components.indra.const import DOMAIN
 from custom_components.indra.sessions import ChargingSession
 from custom_components.indra.statistics import (
@@ -840,3 +841,68 @@ def test_the_fixture_has_no_session_without_an_end() -> None:
 
 def test_the_fixture_holds_one_device() -> None:
     assert {record["deviceUId"] for record in RECORDS} == {DEVICE_UID}
+
+
+def test_the_statistic_id_is_lowercase_whatever_case_indra_sends() -> None:
+    assert statistic_id_for("3F1C2A9E-0000-4000-8000-00000000D001") == (
+        "indra:charging_energy_3f1c2a9e_0000_4000_8000_00000000d001"
+    )
+
+
+async def test_a_start_date_before_indras_history_reads_from_the_earliest_date(
+    london, config_entry
+) -> None:
+    """2000-01-01 must not walk 300 empty months of the index."""
+    fake = FakeHistoryApi([])
+    with mock_api(**fake.overrides()) as mocks:
+        await _setup(london, config_entry)
+        await _import(london, start_date="2000-01-01")
+
+    months = {call.args[:2] for call in mocks["get_transaction_index"].call_args_list}
+    # 2024-01-01, less the 31-day session lookback and the 1-day index margin.
+    assert min(months) == (2023, 11)
+
+
+async def test_a_rejected_token_is_renewed_and_the_import_retried(london, config_entry) -> None:
+    fake = FakeHistoryApi([])
+    with mock_api(**fake.overrides()):
+        await _setup(london, config_entry)
+        with (
+            patch.object(
+                config_entry.runtime_data.history,
+                "async_get_sessions",
+                side_effect=[IndraAuthError("expired"), []],
+            ) as reads,
+            patch.object(
+                config_entry.runtime_data.coordinator,
+                "async_refresh_rejected_token",
+                return_value=True,
+            ),
+        ):
+            await _import(london)
+
+    assert reads.await_count == 2
+
+
+async def test_a_token_indra_will_not_renew_asks_to_log_in_again(london, config_entry) -> None:
+    fake = FakeHistoryApi([])
+    with mock_api(**fake.overrides()):
+        await _setup(london, config_entry)
+        with (
+            patch.object(
+                config_entry.runtime_data.history,
+                "async_get_sessions",
+                side_effect=IndraAuthError("expired"),
+            ),
+            patch.object(
+                config_entry.runtime_data.coordinator,
+                "async_refresh_rejected_token",
+                return_value=False,
+            ),
+            pytest.raises(HomeAssistantError) as err,
+        ):
+            await _import(london)
+        await london.async_block_till_done()
+
+    assert_translated(err.value, "statistics_auth_failed")
+    assert len(list(config_entry.async_get_active_flows(london, {SOURCE_REAUTH}))) == 1

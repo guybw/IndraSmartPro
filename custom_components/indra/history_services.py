@@ -6,6 +6,7 @@ on the chosen local days with their totals.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable
 from datetime import date
 from typing import Any
 
@@ -21,6 +22,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
 from .api import IndraApiError, IndraAuthError
+from .command_services import async_run_with_token_refresh
 from .const import DOMAIN
 from .coordinator import MALFORMED_RESPONSE_ERRORS
 from .data import IndraConfigEntry
@@ -88,9 +90,17 @@ def _date_range(call: ServiceCall) -> tuple[date, date]:
 async def _async_fetch_sessions(
     hass: HomeAssistant, entry: IndraConfigEntry, start: date, end: date
 ) -> list[ChargingSession]:
-    """Read the sessions, turning API failures into user-facing errors."""
+    """Read the sessions, turning API failures into user-facing errors.
+
+    A rejected token is renewed once before the reauth flow starts.
+    """
+
+    def read() -> Awaitable[list[ChargingSession]]:
+        return entry.runtime_data.history.async_get_sessions(start, end)
+
     try:
-        return await entry.runtime_data.history.async_get_sessions(start, end)
+        result: list[ChargingSession] = await async_run_with_token_refresh(entry, read)
+        return result
     except IndraAuthError as err:
         entry.async_start_reauth(hass)
         raise HomeAssistantError(

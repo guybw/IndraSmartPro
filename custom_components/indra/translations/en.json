@@ -277,6 +277,9 @@
     "import_start_in_future": {
       "message": "The start date is in the future."
     },
+    "statistics_auth_failed": {
+      "message": "Indra rejected the login. Follow the prompt to log in again, then retry."
+    },
     "statistics_api_error": {
       "message": "Could not read charging history from Indra. Try again later."
     },

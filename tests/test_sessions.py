@@ -501,3 +501,27 @@ async def test_cached_records_survive_an_unreadable_neighbour_and_a_new_save(
     fetched = [call.args[0] for call in api.get_transaction.call_args_list]
     saved = hass_storage[STORAGE_KEY]["data"]["sessions"]
     assert (fetched, saved) == ([_uid(3)], {_uid(2): cached, _uid(3): new})
+
+
+async def test_an_unreadable_session_still_in_progress_is_skipped(london) -> None:
+    """A charge in progress may not have its totals yet; it must not hide the rest."""
+    finished = _record(_uid(1), "2026-02-03T20:00:00Z", "2026-02-04T06:00:00Z")
+    charging = _record(_uid(2), "2026-02-05T20:00:00Z", "2026-02-06T06:00:00Z")
+    charging["end"] = None
+    charging["totals"] = None
+
+    sessions = await _history(london, _api(FakeIndex([finished, charging]))).async_get_sessions(
+        date(2026, 2, 1), date(2026, 2, 28)
+    )
+
+    assert [session.id for session in sessions] == [_uid(1)]
+
+
+async def test_an_unreadable_finished_session_is_still_refused(london) -> None:
+    broken = _record(_uid(1), "2026-02-03T20:00:00Z", "2026-02-04T06:00:00Z")
+    broken["totals"] = None
+
+    with pytest.raises(ValueError):
+        await _history(london, _api(FakeIndex([broken]))).async_get_sessions(
+            date(2026, 2, 1), date(2026, 2, 28)
+        )
