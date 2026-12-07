@@ -54,8 +54,14 @@ async def _capture(hass: HomeAssistant, entry) -> dict:
 
 @pytest.mark.parametrize("scenario", sorted(fixtures.SCENARIOS))
 async def test_entities_match_snapshot(
-    hass: HomeAssistant, config_entry, scenario, freezer: FrozenDateTimeFactory
+    hass: HomeAssistant,
+    config_entry,
+    scenario,
+    freezer: FrozenDateTimeFactory,
+    all_entities_enabled,
 ) -> None:
+    # Every entity is enabled so the snapshot also holds the values of
+    # those disabled by default (tests/test_disabled_by_default.py).
     # The monthly energy sensor's last_reset is the start of the current
     # month, so the clock is fixed to keep the snapshot stable.
     freezer.move_to(SNAPSHOT_TIME)

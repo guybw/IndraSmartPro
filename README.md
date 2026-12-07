@@ -32,7 +32,7 @@ This integration brings your Indra charger into Home Assistant for local monitor
 - **Charging Power** - Real-time charging power (kW)
 - **Charging Current** - Current draw (A)
 - **Voltage** - Mains voltage (V)
-- **Temperature** - Charger temperature (°C)
+- **Temperature** - Charger temperature (°C). Disabled by default on new installs; enable it from the entity settings.
 - **Current Session Energy** - Energy added since the car was plugged in (kWh)
 - **Last Session Energy** - Energy from the last completed charging session (kWh)
 - **Total Energy** - Lifetime energy delivered (kWh)
@@ -48,7 +48,7 @@ This integration brings your Indra charger into Home Assistant for local monitor
 ### Diagnostic Sensors
 - **Connected** - Charger online status
 - **Supply Issue** / **Charge Interrupted** / **Device Fault** / **Low Current Warning** - Fault indicators
-- **Boost Active** / **Locked** / **Grid Frequency** - Additional status info
+- **Boost Active** / **Locked** / **Grid Frequency** - Additional status info. Grid Frequency is disabled by default on new installs.
 
 ## Installation
 

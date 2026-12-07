@@ -131,8 +131,8 @@ rules:
     status: done
     comment: Measurement sensors and binary sensors set device classes.
   entity-disabled-by-default:
-    status: todo
-    comment: No entity is disabled by default; noisy diagnostics such as grid frequency are candidates.
+    status: done
+    comment: Grid frequency and charger temperature, which change every poll and matter to few users, are disabled by default; existing registry entries keep their enabled state (tests/test_disabled_by_default.py).
   entity-translations:
     status: done
     comment: Every entity's translation_key is its unique-id key (entity.py) and its name is in strings.json; tests/test_entity_metadata.py checks each one, and the snapshot holds entity ids and names unchanged.

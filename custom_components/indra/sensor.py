@@ -198,6 +198,8 @@ class IndraTemperatureSensor(_FixedKeySensor):
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_state_class = SensorStateClass.MEASUREMENT
+    # Changes every poll and matters to few users, so it is opt-in.
+    _attr_entity_registry_enabled_default = False
     _key = "temperature"
 
     @property
@@ -316,6 +318,8 @@ class IndraFrequencySensor(_FixedKeySensor):
     _attr_native_unit_of_measurement = "Hz"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    # Changes every poll and matters to few users, so it is opt-in.
+    _attr_entity_registry_enabled_default = False
     _key = "frequency"
 
     @property
