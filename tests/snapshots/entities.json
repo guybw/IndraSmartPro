@@ -310,6 +310,56 @@
    "entity_id": "sensor.indra_smart_pro_locked",
    "state": "True"
   },
+  "sensor:11111111-2222-4333-8444-555555555555_energy_last_month": {
+   "attributes": {
+    "device_class": "energy",
+    "energy_kwh_by_charge_owner": {},
+    "friendly_name": "Indra Smart PRO Energy last month",
+    "session_count": 0,
+    "unit_of_measurement": "kWh"
+   },
+   "device": {
+    "identifiers": [
+     [
+      "indra",
+      "11111111-2222-4333-8444-555555555555"
+     ]
+    ],
+    "manufacturer": "Indra",
+    "model": "Smart PRO 7kW",
+    "name": "Indra Smart PRO",
+    "sw_version": null
+   },
+   "entity_category": null,
+   "entity_id": "sensor.indra_smart_pro_energy_last_month",
+   "state": "0.0"
+  },
+  "sensor:11111111-2222-4333-8444-555555555555_energy_this_month": {
+   "attributes": {
+    "device_class": "energy",
+    "energy_kwh_by_charge_owner": {},
+    "friendly_name": "Indra Smart PRO Energy this month",
+    "last_reset": "2026-12-01T00:00:00-08:00",
+    "session_count": 0,
+    "state_class": "total",
+    "unit_of_measurement": "kWh"
+   },
+   "device": {
+    "identifiers": [
+     [
+      "indra",
+      "11111111-2222-4333-8444-555555555555"
+     ]
+    ],
+    "manufacturer": "Indra",
+    "model": "Smart PRO 7kW",
+    "name": "Indra Smart PRO",
+    "sw_version": null
+   },
+   "entity_category": null,
+   "entity_id": "sensor.indra_smart_pro_energy_this_month",
+   "state": "0.0"
+  },
   "sensor:11111111-2222-4333-8444-555555555555_frequency": {
    "attributes": {
     "device_class": "frequency",
@@ -857,6 +907,56 @@
    "entity_category": "diagnostic",
    "entity_id": "sensor.indra_smart_pro_locked",
    "state": "False"
+  },
+  "sensor:11111111-2222-4333-8444-555555555555_energy_last_month": {
+   "attributes": {
+    "device_class": "energy",
+    "energy_kwh_by_charge_owner": {},
+    "friendly_name": "Indra Smart PRO Energy last month",
+    "session_count": 0,
+    "unit_of_measurement": "kWh"
+   },
+   "device": {
+    "identifiers": [
+     [
+      "indra",
+      "11111111-2222-4333-8444-555555555555"
+     ]
+    ],
+    "manufacturer": "Indra",
+    "model": "Smart PRO 7kW",
+    "name": "Indra Smart PRO",
+    "sw_version": null
+   },
+   "entity_category": null,
+   "entity_id": "sensor.indra_smart_pro_energy_last_month",
+   "state": "0.0"
+  },
+  "sensor:11111111-2222-4333-8444-555555555555_energy_this_month": {
+   "attributes": {
+    "device_class": "energy",
+    "energy_kwh_by_charge_owner": {},
+    "friendly_name": "Indra Smart PRO Energy this month",
+    "last_reset": "2026-12-01T00:00:00-08:00",
+    "session_count": 0,
+    "state_class": "total",
+    "unit_of_measurement": "kWh"
+   },
+   "device": {
+    "identifiers": [
+     [
+      "indra",
+      "11111111-2222-4333-8444-555555555555"
+     ]
+    ],
+    "manufacturer": "Indra",
+    "model": "Smart PRO 7kW",
+    "name": "Indra Smart PRO",
+    "sw_version": null
+   },
+   "entity_category": null,
+   "entity_id": "sensor.indra_smart_pro_energy_this_month",
+   "state": "0.0"
   },
   "sensor:11111111-2222-4333-8444-555555555555_frequency": {
    "attributes": {
