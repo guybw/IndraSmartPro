@@ -277,7 +277,7 @@
       "message": "Indra did not carry out the {switch} command. Try again later."
     },
     "switch_command_api_error": {
-      "message": "Could not reach Indra to send the {switch} command."
+      "message": "Indra did not answer the {switch} command, so it may not have been carried out. Check the charger before trying again."
     },
     "switch_command_auth_failed": {
       "message": "The Indra login has expired. Log in again, then retry."

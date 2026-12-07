@@ -3,11 +3,13 @@
 The API client is mocked: these switches command a real charger.
 """
 
+from unittest.mock import patch
+
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
-from custom_components.indra.api import IndraApiError, IndraAuthError
+from custom_components.indra.api import IndraApi, IndraApiError, IndraAuthError
 from custom_components.indra.const import DOMAIN
 
 from .conftest import mock_api
@@ -71,10 +73,16 @@ async def test_a_refused_command_reverts_the_switch_and_raises(
 
 
 @pytest.mark.parametrize(("entity_id", "action", "command"), PATHS)
-async def test_an_api_error_reverts_the_switch_and_raises(
+async def test_a_command_indra_does_not_answer_reverts_the_switch_and_raises(
     hass: HomeAssistant, config_entry, entity_id: str, action: str, command: str
 ) -> None:
-    with mock_api(**{command: {"side_effect": IndraApiError("timed out")}}):
+    """The real client sends the command; only its transport fails."""
+    real_command = {"new": getattr(IndraApi, command)}
+    unanswered = IndraApiError("timed out")
+    with (
+        mock_api(**{command: real_command}),
+        patch.object(IndraApi, "_request", side_effect=unanswered),
+    ):
         await _setup(hass, config_entry)
         await _assert_switch_error(hass, action, entity_id, "switch_command_api_error")
 

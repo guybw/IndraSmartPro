@@ -112,16 +112,13 @@ class IndraApi:
     def _command(
         self, method: str, url: str, name: str, ok_statuses: tuple[int, ...]
     ) -> bool:
-        """Send a command. Returns False if it fails or can't be sent.
+        """Send a command. Returns False if Indra refuses it.
 
-        A 401 raises IndraAuthError, so the caller can tell an expired
-        login from a refused command.
+        A 401 raises IndraAuthError, and a command that cannot be sent or is
+        not answered raises IndraApiError, so the caller can tell both from a
+        refusal: after a timeout the charger may have carried it out.
         """
-        try:
-            response = self._request(method, url, name)
-        except IndraApiError as err:
-            _LOGGER.warning("%s", err)
-            return False
+        response = self._request(method, url, name)
         if response.status_code == 401:
             raise IndraAuthError("Authentication failed")
         return response.status_code in ok_statuses
