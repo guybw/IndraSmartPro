@@ -1,0 +1,17 @@
+get_sessions:
+  fields:
+    start_date:
+      required: true
+      example: "2026-02-01"
+      selector:
+        date:
+    end_date:
+      required: true
+      example: "2026-02-28"
+      selector:
+        date:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: indra

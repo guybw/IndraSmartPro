@@ -82,6 +82,12 @@
       },
       "schedule": {
         "name": "Charging Schedule"
+      },
+      "energy_this_month": {
+        "name": "Energy this month"
+      },
+      "energy_last_month": {
+        "name": "Energy last month"
       }
     },
     "binary_sensor": {
@@ -117,6 +123,55 @@
       "solar": {
         "name": "Solar Matching"
       }
+    }
+  },
+  "services": {
+    "get_sessions": {
+      "name": "Get charging sessions",
+      "description": "Lists the charging sessions that started between two dates (in Home Assistant's time zone), with each session's energy and the totals for the range.",
+      "fields": {
+        "start_date": {
+          "name": "Start date",
+          "description": "First day to include."
+        },
+        "end_date": {
+          "name": "End date",
+          "description": "Last day to include. The range can cover at most 1100 days."
+        },
+        "config_entry_id": {
+          "name": "Indra account",
+          "description": "The Indra account to read. Needed only when more than one is set up."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "no_loaded_entries": {
+      "message": "No Indra account is loaded."
+    },
+    "multiple_entries": {
+      "message": "More than one Indra account is loaded; choose which one to use."
+    },
+    "entry_not_found": {
+      "message": "That Indra account was not found."
+    },
+    "entry_not_loaded": {
+      "message": "That Indra account is not loaded."
+    },
+    "end_date_before_start_date": {
+      "message": "The end date is before the start date."
+    },
+    "history_range_too_long": {
+      "message": "Choose a range of at most {max_days} days."
+    },
+    "history_auth_failed": {
+      "message": "Indra rejected the login. Follow the prompt to log in again, then retry."
+    },
+    "history_unavailable": {
+      "message": "Could not read the charging history from Indra. Try again later."
+    },
+    "history_malformed": {
+      "message": "Indra sent charging history that could not be read."
     }
   }
 }
