@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
 from homeassistant.config_entries import ConfigEntry
@@ -79,6 +79,8 @@ class MonthlyHistory:
     # Account-wide kWh from /api/reports/monthly; None where Indra has no report.
     this_month_report_kwh: float | None = None
     last_month_report_kwh: float | None = None
+    # False when the reports could not be read; the sessions still were.
+    reports_read: bool = True
 
     def this_month_summary(self, device_uid: str) -> EnergySummary:
         """Totals for one charger's sessions started this month."""
@@ -146,10 +148,28 @@ class IndraHistoryCoordinator(DataUpdateCoordinator[MonthlyHistory]):
     async def _async_read_months(self, today: date) -> MonthlyHistory:
         last_month_start, this_month_start = month_starts(today)
         sessions = await self._history.async_get_sessions(last_month_start, today)
-        return MonthlyHistory(
+        history = MonthlyHistory(
             this_month_start=this_month_start,
             this_month=tuple(s for s in sessions if s.local_start_date() >= this_month_start),
             last_month=tuple(s for s in sessions if s.local_start_date() < this_month_start),
-            this_month_report_kwh=await self._reports.async_monthly_energy(this_month_start),
-            last_month_report_kwh=await self._reports.async_monthly_energy(last_month_start),
+        )
+        return await self._async_with_reports(history, last_month_start)
+
+    async def _async_with_reports(
+        self, history: MonthlyHistory, last_month_start: date
+    ) -> MonthlyHistory:
+        """Add the monthly reports to ``history``, or mark them unread.
+
+        The reports are an extra: a failure to read them must not make the
+        session totals, which were read without error, unavailable too.
+        """
+        try:
+            this_month = await self._reports.async_monthly_energy(history.this_month_start)
+            last_month = await self._reports.async_monthly_energy(last_month_start)
+        except (IndraApiError, *MALFORMED_RESPONSE_ERRORS) as err:
+            # Only the type: the message could repeat the report's contents.
+            _LOGGER.warning("Could not read Indra's monthly reports: %s", type(err).__name__)
+            return replace(history, reports_read=False)
+        return replace(
+            history, this_month_report_kwh=this_month, last_month_report_kwh=last_month
         )

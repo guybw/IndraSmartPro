@@ -351,3 +351,27 @@ async def test_a_malformed_monthly_report_makes_the_sensors_unavailable(
     await _refresh_history(london, freezer)
 
     assert london.states.get(REPORT_THIS_MONTH).state == STATE_UNAVAILABLE
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [IndraApiError("timed out"), lambda y, m: {"totals": "garbled"}],
+    ids=["api-error", "malformed"],
+)
+async def test_a_failed_monthly_report_leaves_the_session_sensors_available(
+    london, reported, records, freezer: FrozenDateTimeFactory, failure
+) -> None:
+    """The report is an extra: it must not take the session totals down with it."""
+    reported["get_monthly_report"].side_effect = failure
+
+    await _refresh_history(london, freezer)
+
+    assert (
+        float(london.states.get(THIS_MONTH).state),
+        london.states.get(REPORT_THIS_MONTH).state,
+        london.states.get(REPORT_LAST_MONTH).state,
+    ) == (
+        pytest.approx(_kwh(started_between(records, *MARCH_SO_FAR))),
+        STATE_UNAVAILABLE,
+        STATE_UNAVAILABLE,
+    )

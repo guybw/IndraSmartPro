@@ -531,6 +531,11 @@ class IndraMonthlyReportSensor(IndraMonthSensor):
     _attr_extra_state_attributes = {"counts_energy_by": REPORT_COUNTS_ENERGY_BY}
 
     @property
+    def available(self) -> bool:
+        """Unavailable while the latest read of the reports failed."""
+        return super().available and self.coordinator.data.reports_read
+
+    @property
     def native_value(self) -> float | None:
         """Kilowatt-hours in the report; None if Indra has no report."""
         return self.entity_description.report_kwh(self.coordinator.data)

@@ -12,13 +12,15 @@ other; the report sensors carry `counts_energy_by: delivery_day` so the differen
 visible in the UI.
 
 - The history coordinator reads both reports on its 30-minute poll. A report failure or a
-  malformed report fails the whole update, so all four monthly sensors go unavailable
-  together, as they already did for a session failure. A missing report (404/204) is
-  `None`, shown as unknown.
+  malformed report makes only the two report sensors unavailable (`reports_read`): the
+  session totals were read without error, and the report must not take them down. A
+  session failure still makes all four unavailable. A missing report (404/204) is `None`,
+  shown as unknown.
 - The report is account-wide, so the pair is created on the first charger only, not per
   charger: a copy per charger would invite adding the copies together.
 - Not cached: two calls per poll, and the current month changes.
 
+## 2026-12-07: statistics import totals follow `/api/reports/daily`
 
 **Each local day's imported hours add up to that day's daily report.** The session
 attribution (start hour, or per-session telemetry) still decides the shape inside a day;
