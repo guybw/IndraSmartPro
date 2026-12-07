@@ -143,6 +143,20 @@
           "description": "The Indra account to read. Needed only when more than one is set up."
         }
       }
+    },
+    "import_statistics": {
+      "name": "Import charging statistics",
+      "description": "Imports finished charging sessions into long-term statistics so they appear in the Energy dashboard. Running it again over the same dates gives the same result.",
+      "fields": {
+        "start_date": {
+          "name": "Start date",
+          "description": "First day to import. Defaults to the start of the month 35 months ago, but never earlier than 1 January 2024."
+        },
+        "config_entry_id": {
+          "name": "Indra account",
+          "description": "The Indra account to import from. Needed only when more than one is set up."
+        }
+      }
     }
   },
   "exceptions": {
@@ -172,6 +186,15 @@
     },
     "history_malformed": {
       "message": "Indra sent charging history that could not be read."
+    },
+    "import_start_in_future": {
+      "message": "The start date is in the future."
+    },
+    "statistics_api_error": {
+      "message": "Could not read charging history from Indra. Try again later."
+    },
+    "statistics_malformed_response": {
+      "message": "Indra returned a charging session that could not be read."
     }
   }
 }

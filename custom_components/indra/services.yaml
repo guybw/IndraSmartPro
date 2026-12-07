@@ -15,3 +15,15 @@ get_sessions:
       selector:
         config_entry:
           integration: indra
+
+import_statistics:
+  fields:
+    start_date:
+      required: false
+      selector:
+        date:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: indra

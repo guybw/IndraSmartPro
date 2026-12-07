@@ -24,6 +24,18 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     yield
 
 
+@pytest.fixture(autouse=True)
+def recorder_counted_as_loaded(request: pytest.FixtureRequest) -> None:
+    """Let the integration load without a database in tests that need none.
+
+    manifest.json depends on recorder for indra.import_statistics. Starting a
+    real recorder for every test would be slow, so tests that do not ask for
+    one (via recorder_mock) mark it as loaded, as Home Assistant's own tests do.
+    """
+    if "hass" in request.fixturenames and "recorder_mock" not in request.fixturenames:
+        request.getfixturevalue("hass").config.components.add("recorder")
+
+
 @pytest.fixture
 def config_entry() -> MockConfigEntry:
     """A config entry as created by a successful magic-link login."""
