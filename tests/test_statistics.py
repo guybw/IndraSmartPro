@@ -41,6 +41,7 @@ from custom_components.indra.statistics import (
 
 from . import fixtures
 from .conftest import mock_api
+from .errors import assert_translated
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sessions.jsonl"
 RECORDS = [json.loads(line) for line in FIXTURE.read_text().splitlines()]
@@ -179,6 +180,32 @@ def test_unusable_telemetry_falls_back_to_the_start_hour(samples) -> None:
     )
 
     assert hourly_energy(session, samples) == {datetime(2026, 2, 1, 22, tzinfo=UTC): 4}
+
+
+def test_hours_are_utc_whatever_zone_the_session_started_in() -> None:
+    session = ChargingSession.from_api(
+        _record(_uid(1), "2026-02-01T22:47:00+05:30", "2026-02-02T06:00:00Z", kwh=2)
+    )
+
+    assert [hour.tzinfo for hour in hourly_energy(session, [])] == [UTC]
+
+
+def test_a_sample_whose_time_is_not_text_is_ignored() -> None:
+    session = ChargingSession.from_api(
+        _record(_uid(1), "2026-02-01T22:30:00Z", "2026-02-02T01:00:00Z", kwh=4)
+    )
+    samples = [{"time": 1769986800, "powerKw": 5}]
+
+    assert hourly_energy(session, samples) == {datetime(2026, 2, 1, 22, tzinfo=UTC): 4}
+
+
+def test_telemetry_below_one_kilowatt_still_spreads_the_energy() -> None:
+    session = ChargingSession.from_api(
+        _record(_uid(1), "2026-02-01T22:30:00Z", "2026-02-02T01:00:00Z", kwh=4)
+    )
+    samples = [{"time": "2026-02-01T23:10:00Z", "powerKw": 0.5}]
+
+    assert hourly_energy(session, samples) == {datetime(2026, 2, 1, 23, tzinfo=UTC): 4}
 
 
 def test_cumulative_rows_continue_from_the_previous_sum_in_hour_order() -> None:
@@ -456,6 +483,63 @@ async def test_hours_that_lost_their_energy_are_rewritten_on_reimport(
     ]
 
 
+async def test_a_later_start_continues_from_a_previous_sum_of_zero(
+    london, config_entry
+) -> None:
+    """A rewritten hour can hold a sum of 0, which is a sum, not a missing one."""
+    records = [_record(_uid(1), "2026-12-01T18:05:00Z", "2026-12-02T06:00:00Z", kwh=6)]
+    api = FakeHistoryApi(records)
+    with mock_api(**api.overrides()):
+        await _setup(london, config_entry)
+        await _import(london)
+        api.telemetry = {_uid(1): [{"time": "2026-12-02T00:30:00Z", "powerKw": 3}]}
+        await _import(london)
+        await _import(london, start_date="2026-12-02")
+
+    assert _hours_and_sums(await _rows(london)) == [
+        (datetime(2026, 12, 1, 18, tzinfo=UTC), pytest.approx(0)),
+        (datetime(2026, 12, 2, 0, tzinfo=UTC), pytest.approx(6)),
+    ]
+
+
+async def test_sessions_starting_in_the_same_hour_add_up(london, config_entry) -> None:
+    records = [
+        _record(_uid(1), "2026-12-01T20:05:00Z", "2026-12-01T20:20:00Z", kwh=2),
+        _record(_uid(2), "2026-12-01T20:40:00Z", "2026-12-01T21:30:00Z", kwh=3),
+    ]
+    with mock_api(**FakeHistoryApi(records).overrides()):
+        await _setup(london, config_entry)
+        await _import(london)
+
+    assert _hours_and_sums(await _rows(london)) == [
+        (datetime(2026, 12, 1, 20, tzinfo=UTC), pytest.approx(5))
+    ]
+
+
+async def test_a_session_without_a_device_does_not_stop_later_ones(
+    london, config_entry
+) -> None:
+    orphan = _record(_uid(1), "2026-12-01T18:00:00Z", "2026-12-01T19:00:00Z", kwh=4)
+    orphan["deviceUId"] = None
+    records = [orphan, _record(_uid(2), "2026-12-01T20:00:00Z", "2026-12-02T06:00:00Z", kwh=5)]
+    with mock_api(**FakeHistoryApi(records).overrides()):
+        await _setup(london, config_entry)
+        await _import(london)
+
+    assert _hours_and_sums(await _rows(london)) == [
+        (datetime(2026, 12, 1, 20, tzinfo=UTC), pytest.approx(5))
+    ]
+
+
+async def test_a_start_date_of_today_is_allowed(london, config_entry) -> None:
+    records = [_record(_uid(1), "2026-12-06T09:00:00Z", "2026-12-06T10:00:00Z", kwh=3)]
+    with mock_api(**FakeHistoryApi(records).overrides()):
+        await _setup(london, config_entry)
+        await _import(london, start_date="2026-12-06")
+
+    assert [row["sum"] for row in await _rows(london)] == [3]
+
+
 async def test_the_default_start_reads_the_index_back_to_the_earliest_month(
     london, config_entry
 ) -> None:
@@ -479,7 +563,7 @@ async def test_a_start_date_in_the_future_is_refused(london, config_entry) -> No
         with pytest.raises(ServiceValidationError) as err:
             await _import(london, start_date="2026-12-07")
 
-    assert err.value.translation_key == "import_start_in_future"
+    assert_translated(err.value, "import_start_in_future")
 
 
 async def test_an_api_failure_is_reported_as_an_error(london, config_entry) -> None:
@@ -489,7 +573,7 @@ async def test_an_api_failure_is_reported_as_an_error(london, config_entry) -> N
         with pytest.raises(HomeAssistantError) as err:
             await _import(london)
 
-    assert err.value.translation_key == "statistics_api_error"
+    assert_translated(err.value, "statistics_api_error")
 
 
 async def test_a_telemetry_failure_is_reported_as_an_error(london, config_entry) -> None:
@@ -502,7 +586,7 @@ async def test_a_telemetry_failure_is_reported_as_an_error(london, config_entry)
         with pytest.raises(HomeAssistantError) as err:
             await _import(london)
 
-    assert err.value.translation_key == "statistics_api_error"
+    assert_translated(err.value, "statistics_api_error")
 
 
 async def test_a_malformed_session_is_reported_as_an_error(london, config_entry) -> None:
@@ -513,7 +597,7 @@ async def test_a_malformed_session_is_reported_as_an_error(london, config_entry)
         with pytest.raises(HomeAssistantError) as err:
             await _import(london)
 
-    assert err.value.translation_key == "statistics_malformed_response"
+    assert_translated(err.value, "statistics_malformed_response")
 
 
 async def test_an_index_that_is_not_a_list_is_reported_as_malformed(
@@ -526,7 +610,7 @@ async def test_an_index_that_is_not_a_list_is_reported_as_malformed(
         with pytest.raises(HomeAssistantError) as err:
             await _import(london)
 
-    assert err.value.translation_key == "statistics_malformed_response"
+    assert_translated(err.value, "statistics_malformed_response")
 
 
 async def test_sessions_without_a_device_are_not_imported(london, config_entry) -> None:
@@ -691,7 +775,7 @@ async def test_an_unknown_entry_id_is_refused(london, config_entry) -> None:
         with pytest.raises(ServiceValidationError) as err:
             await _import(london, config_entry_id="no-such-entry")
 
-    assert err.value.translation_key == "entry_not_found"
+    assert_translated(err.value, "entry_not_found")
 
 
 async def test_an_entry_of_another_integration_is_refused(london, config_entry) -> None:
@@ -702,7 +786,7 @@ async def test_an_entry_of_another_integration_is_refused(london, config_entry) 
         with pytest.raises(ServiceValidationError) as err:
             await _import(london, config_entry_id=other.entry_id)
 
-    assert err.value.translation_key == "entry_not_found"
+    assert_translated(err.value, "entry_not_found")
 
 
 async def test_an_unloaded_entry_is_refused(london, config_entry) -> None:
@@ -713,7 +797,7 @@ async def test_an_unloaded_entry_is_refused(london, config_entry) -> None:
         with pytest.raises(ServiceValidationError) as err:
             await _import(london, config_entry_id=config_entry.entry_id)
 
-    assert err.value.translation_key == "entry_not_loaded"
+    assert_translated(err.value, "entry_not_loaded")
 
 
 async def test_the_action_needs_a_loaded_entry(london) -> None:
@@ -722,7 +806,7 @@ async def test_the_action_needs_a_loaded_entry(london) -> None:
     with pytest.raises(ServiceValidationError) as err:
         await _import(london)
 
-    assert err.value.translation_key == "no_loaded_entries"
+    assert_translated(err.value, "no_loaded_entries")
 
 
 async def test_several_loaded_entries_need_an_entry_id(london, config_entry) -> None:
@@ -736,7 +820,7 @@ async def test_several_loaded_entries_need_an_entry_id(london, config_entry) -> 
         with pytest.raises(ServiceValidationError) as err:
             await _import(london)
 
-    assert err.value.translation_key == "multiple_entries"
+    assert_translated(err.value, "multiple_entries")
 
 
 def test_the_fixture_has_no_session_without_an_end() -> None:

@@ -3,7 +3,7 @@
 import json
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -145,42 +145,71 @@ def _with(**changes) -> dict:
     return raw
 
 
-@pytest.mark.parametrize(
-    "raw",
-    [
-        "not a record",
-        _without("id"),
-        _without("start"),
-        _without("totals"),
-        _with(id=""),
-        _with(start="yesterday"),
-        _with(start="2026-02-01T22:00:00"),
-        _with(end=12),
-        _with(totals={"energyKwh": "7.5"}),
+MALFORMED = {
+    "not-a-dict": ("not a record", "session is not an object"),
+    "no-id": (_without("id"), "session has no id"),
+    "no-start": (_without("start"), "start is not a timestamp"),
+    "no-totals": (_without("totals"), "totals is not an object"),
+    "empty-id": (_with(id=""), "session has no id"),
+    "device-not-a-string": (_with(deviceUId=5), "deviceUId is not a string"),
+    "start-not-a-time": (_with(start="yesterday"), "start is not a timestamp"),
+    "start-without-zone": (_with(start="2026-02-01T22:00:00"), "start has no time zone"),
+    "end-not-a-string": (_with(end=12), "end is not a timestamp"),
+    "energy-as-string": (_with(totals={"energyKwh": "7.5"}), "totals energyKwh is not a number"),
+    "energy-as-bool": (
         _with(totals={"energyKwh": True, "energyImportedKwh": 1, "energyExportedKwh": 0, "rangeMiles": 0}),
-        _with(subTotals={"name": "Standard"}),
-        _with(chargeOwner={"name": 5}),
+        "totals energyKwh is not a number",
+    ),
+    "subtotals-not-a-list": (_with(subTotals={"name": "Standard"}), "subTotals is not a list"),
+    "subtotal-not-a-dict": (_with(subTotals=["Standard"]), "subTotal is not an object"),
+    "subtotal-name-not-a-string": (_with(subTotals=[{"name": 3}]), "subTotal name is not a string"),
+    "subtotal-figure-missing": (
+        _with(subTotals=[{"name": "Standard", "energyKwh": 1}]),
+        "subTotal energyImportedKwh is not a number",
+    ),
+    "owner-not-a-dict": (_with(chargeOwner="Octopus"), "chargeOwner is not an object"),
+    "owner-name-not-a-string": (_with(chargeOwner={"name": 5}), "chargeOwner name is not a string"),
+    "events-not-a-list": (_with(events={}), "events is not a list"),
+    "event-not-a-dict": (_with(events=["charging"]), "event is not an object"),
+    "event-start-missing": (_with(events=[{"end": None}]), "event start is not a timestamp"),
+    "event-end-not-a-time": (
         _with(events=[{"start": "2026-02-01T23:30:00Z", "end": "soon"}]),
-    ],
-    ids=[
-        "not-a-dict",
-        "no-id",
-        "no-start",
-        "no-totals",
-        "empty-id",
-        "start-not-a-time",
-        "start-without-zone",
-        "end-not-a-string",
-        "energy-as-string",
-        "energy-as-bool",
-        "subtotals-not-a-list",
-        "owner-name-not-a-string",
-        "event-end-not-a-time",
-    ],
-)
-def test_from_api_refuses_malformed_records(raw) -> None:
-    with pytest.raises(ValueError):
+        "event end is not a timestamp",
+    ),
+}
+
+
+@pytest.mark.parametrize(("raw", "message"), MALFORMED.values(), ids=MALFORMED.keys())
+def test_from_api_refuses_malformed_records_naming_the_bad_field(raw, message) -> None:
+    with pytest.raises(ValueError) as err:
         ChargingSession.from_api(raw)
+
+    assert str(err.value) == message
+
+
+def test_a_record_without_sub_totals_or_events_has_none() -> None:
+    raw = _without("subTotals")
+    del raw["events"]
+
+    session = ChargingSession.from_api(raw)
+
+    assert (session.sub_totals, session.events) == ((), ())
+
+
+def test_a_session_in_progress_has_no_end_in_its_dict() -> None:
+    session = ChargingSession.from_api(_record(_uid(1), "2026-12-06T10:00:00Z", None))
+
+    assert session.as_dict()["end"] is None
+
+
+def test_a_session_is_final_only_once_strictly_past_the_settling_time() -> None:
+    session = ChargingSession.from_api(_record(_uid(1), "2026-12-01T10:00:00Z", "2026-12-01T11:00:00Z"))
+    settled = session.end + SESSION_FINAL_AFTER
+
+    assert (session.is_final(settled), session.is_final(settled + timedelta(seconds=1))) == (
+        False,
+        True,
+    )
 
 
 # -- SessionHistory ------------------------------------------------------------
@@ -335,7 +364,7 @@ async def test_api_errors_propagate(london) -> None:
 
 
 async def test_a_backwards_range_is_refused(london) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="^start date is after end date$"):
         await _history(london, MagicMock()).async_get_sessions(
             date(2026, 2, 28), date(2026, 2, 1)
         )
@@ -358,3 +387,87 @@ async def test_a_corrupt_cache_entry_is_fetched_again(london, hass_storage) -> N
     assert [s.id for s in sessions] == [_uid(1)]
     api.get_transaction.assert_called_once_with(_uid(1))
 
+
+
+async def test_a_range_across_new_year_reads_both_years_indexes(london) -> None:
+    api = _api(FakeIndex([]))
+
+    await _history(london, api).async_get_sessions(date(2025, 12, 31), date(2026, 1, 1))
+
+    months = [call.args for call in api.get_transaction_index.call_args_list]
+    assert months == [(2025, 12), (2026, 1)]
+
+
+async def test_an_index_entry_that_is_not_an_object_is_refused(london) -> None:
+    api = MagicMock()
+    api.get_transaction_index.return_value = ["not an entry"]
+
+    with pytest.raises(ValueError, match="^index entry is not an object$"):
+        await _history(london, api).async_get_sessions(date(2026, 2, 1), date(2026, 2, 7))
+
+
+@pytest.mark.parametrize("listed", [None, "garbage"], ids=["no-date", "unreadable-date"])
+async def test_an_index_entry_without_a_readable_date_is_still_fetched(london, listed) -> None:
+    record = _record(_uid(1), "2026-02-03T20:00:00Z", "2026-02-04T06:00:00Z")
+    api = _api(FakeIndex([record]))
+    api.get_transaction_index.side_effect = lambda y, m: [{"id": _uid(1), "localStartDate": listed}]
+
+    sessions = await _history(london, api).async_get_sessions(date(2026, 2, 1), date(2026, 2, 7))
+
+    assert [s.id for s in sessions] == [_uid(1)]
+
+
+async def test_an_index_entry_on_the_last_margin_day_is_fetched(london) -> None:
+    """Indra may list a late-evening session under the next day."""
+    record = _record(_uid(1), "2026-02-07T23:30:00Z", "2026-02-08T06:00:00Z")
+    api = _api(FakeIndex([record]))
+    listed = {"id": _uid(1), "localStartDate": "2026-02-08T00:30:00"}
+    api.get_transaction_index.side_effect = lambda y, m: [listed]
+
+    sessions = await _history(london, api).async_get_sessions(date(2026, 2, 1), date(2026, 2, 7))
+
+    assert [s.id for s in sessions] == [_uid(1)]
+
+
+async def test_a_finished_session_is_fetched_once_by_the_same_history(london) -> None:
+    records = [_record(_uid(1), "2026-02-03T20:00:00Z", "2026-02-04T06:00:00Z")]
+    api = _api(FakeIndex(records))
+    history = _history(london, api)
+
+    for _ in range(2):
+        await history.async_get_sessions(date(2026, 2, 1), date(2026, 2, 28))
+
+    assert api.get_transaction.call_count == 1
+
+
+async def test_the_cache_is_not_rewritten_when_nothing_new_was_cached(london) -> None:
+    record = _record(_uid(1), "2026-02-03T20:00:00Z", "2026-02-04T06:00:00Z")
+    store = MagicMock()
+    store.async_load = AsyncMock(return_value={"sessions": {_uid(1): record}})
+    store.async_save = AsyncMock()
+
+    await SessionHistory(london, _api(FakeIndex([record])), store).async_get_sessions(
+        date(2026, 2, 1), date(2026, 2, 28)
+    )
+
+    store.async_save.assert_not_awaited()
+
+
+async def test_cached_records_survive_an_unreadable_neighbour_and_a_new_save(
+    london, hass_storage
+) -> None:
+    cached = _record(_uid(2), "2026-02-03T20:00:00Z", "2026-02-04T06:00:00Z")
+    new = _record(_uid(3), "2026-02-05T20:00:00Z", "2026-02-06T06:00:00Z")
+    hass_storage[STORAGE_KEY] = {
+        "version": STORAGE_VERSION,
+        "minor_version": 1,
+        "key": STORAGE_KEY,
+        "data": {"sessions": {_uid(1): {"id": _uid(1)}, _uid(2): cached}},
+    }
+    api = _api(FakeIndex([cached, new]))
+
+    await _history(london, api).async_get_sessions(date(2026, 2, 1), date(2026, 2, 28))
+
+    fetched = [call.args[0] for call in api.get_transaction.call_args_list]
+    saved = hass_storage[STORAGE_KEY]["data"]["sessions"]
+    assert (fetched, saved) == ([_uid(3)], {_uid(2): cached, _uid(3): new})

@@ -21,6 +21,7 @@ from custom_components.indra.history_services import (
 
 from . import fixtures
 from .conftest import mock_api
+from .errors import assert_translated
 from .session_fakes import (
     FakeIndex,
     expected_kwh_by_owner,
@@ -131,7 +132,7 @@ async def test_an_end_date_before_the_start_date_is_refused(london, loaded) -> N
     with pytest.raises(ServiceValidationError) as err:
         await _get_sessions(london, start_date=FEB_28, end_date=FEB_1)
 
-    assert err.value.translation_key == "end_date_before_start_date"
+    assert_translated(err.value, "end_date_before_start_date")
 
 
 async def test_a_range_longer_than_the_limit_is_refused(london, loaded) -> None:
@@ -141,7 +142,7 @@ async def test_a_range_longer_than_the_limit_is_refused(london, loaded) -> None:
     with pytest.raises(ServiceValidationError) as err:
         await _get_sessions(london, start_date=start, end_date=end)
 
-    assert err.value.translation_key == "history_range_too_long"
+    assert_translated(err.value, "history_range_too_long", max_days=str(MAX_HISTORY_DAYS))
 
 
 async def test_a_range_of_exactly_the_limit_is_allowed(london, loaded, api) -> None:
@@ -161,7 +162,7 @@ async def test_the_entry_must_be_named_when_several_are_loaded(
     with pytest.raises(ServiceValidationError) as err:
         await _get_sessions(london, start_date=FEB_1, end_date=FEB_28)
 
-    assert err.value.translation_key == "multiple_entries"
+    assert_translated(err.value, "multiple_entries")
 
 
 async def test_a_named_entry_is_used_when_several_are_loaded(
@@ -182,7 +183,7 @@ async def test_an_unknown_entry_is_refused(london, loaded) -> None:
             london, start_date=FEB_1, end_date=FEB_28, config_entry_id="no-such-entry"
         )
 
-    assert err.value.translation_key == "entry_not_found"
+    assert_translated(err.value, "entry_not_found")
 
 
 async def test_an_unloaded_entry_is_refused(london, loaded) -> None:
@@ -193,7 +194,7 @@ async def test_an_unloaded_entry_is_refused(london, loaded) -> None:
             london, start_date=FEB_1, end_date=FEB_28, config_entry_id=loaded.entry_id
         )
 
-    assert err.value.translation_key == "entry_not_loaded"
+    assert_translated(err.value, "entry_not_loaded")
 
 
 async def test_an_entry_of_another_integration_is_refused(london, loaded) -> None:
@@ -205,7 +206,7 @@ async def test_an_entry_of_another_integration_is_refused(london, loaded) -> Non
             london, start_date=FEB_1, end_date=FEB_28, config_entry_id=other.entry_id
         )
 
-    assert err.value.translation_key == "entry_not_found"
+    assert_translated(err.value, "entry_not_found")
 
 
 async def test_the_action_explains_when_no_charger_is_loaded(london) -> None:
@@ -214,7 +215,7 @@ async def test_the_action_explains_when_no_charger_is_loaded(london) -> None:
     with pytest.raises(ServiceValidationError) as err:
         await _get_sessions(london, start_date=FEB_1, end_date=FEB_28)
 
-    assert err.value.translation_key == "no_loaded_entries"
+    assert_translated(err.value, "no_loaded_entries")
 
 
 def _history_raises(entry: MockConfigEntry, error: Exception):
@@ -231,10 +232,8 @@ async def test_an_api_failure_is_reported_as_a_home_assistant_error(
     ):
         await _get_sessions(london, start_date=FEB_1, end_date=FEB_28)
 
-    assert (type(err.value), err.value.translation_key) == (
-        HomeAssistantError,
-        "history_unavailable",
-    )
+    assert type(err.value) is HomeAssistantError
+    assert_translated(err.value, "history_unavailable")
 
 
 async def test_a_malformed_record_is_reported_as_a_home_assistant_error(
@@ -246,7 +245,7 @@ async def test_a_malformed_record_is_reported_as_a_home_assistant_error(
     ):
         await _get_sessions(london, start_date=FEB_1, end_date=FEB_28)
 
-    assert err.value.translation_key == "history_malformed"
+    assert_translated(err.value, "history_malformed")
 
 
 async def test_an_index_that_is_not_a_list_is_reported_as_malformed(
@@ -258,7 +257,7 @@ async def test_an_index_that_is_not_a_list_is_reported_as_malformed(
         with pytest.raises(HomeAssistantError) as err:
             await _get_sessions(london, start_date=FEB_1, end_date=FEB_28)
 
-    assert err.value.translation_key == "history_malformed"
+    assert_translated(err.value, "history_malformed")
 
 
 async def test_a_rejected_login_asks_the_user_to_log_in_again(london, loaded) -> None:
@@ -270,7 +269,8 @@ async def test_a_rejected_login_asks_the_user_to_log_in_again(london, loaded) ->
     await london.async_block_till_done()
 
     flows = loaded.async_get_active_flows(london, {SOURCE_REAUTH})
-    assert (err.value.translation_key, len(list(flows))) == ("history_auth_failed", 1)
+    assert len(list(flows)) == 1
+    assert_translated(err.value, "history_auth_failed")
 
 
 async def test_registering_the_action_needs_no_loaded_entry(hass: HomeAssistant) -> None:

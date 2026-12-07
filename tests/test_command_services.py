@@ -24,6 +24,7 @@ from custom_components.indra.const import DOMAIN
 
 from . import fixtures
 from .conftest import mock_api
+from .errors import assert_translated
 
 SESSION_UID = "0a1b2c3d-0000-4000-8000-00000000c0de"
 OTHER_DEVICE_UID = "99999999-2222-4333-8444-555555555555"
@@ -104,10 +105,16 @@ async def test_interrupt_without_a_limit_passes_none(
 async def test_active_session_is_matched_whatever_the_uid_case(
     hass: HomeAssistant, config_entry
 ) -> None:
-    upper = {**ACTIVE_HERE, "deviceUid": fixtures.DEVICE_UID.upper()}
-    with _api_mocks(active=[upper]) as mocks:
-        device_id = await _setup(hass, config_entry)
-        await _call(hass, SERVICE_PAUSE_CHARGING, device_id=device_id)
+    # The fixture uid is all digits, so it needs letters for case to matter.
+    lettered = "abcdef12-2222-4333-8444-5555555555ab"
+    devices = [{**fixtures.DEVICES[0], "deviceUID": lettered}]
+    upper = {**ACTIVE_HERE, "deviceUid": lettered.upper()}
+    with _api_mocks(active=[upper], get_devices={"return_value": devices}) as mocks:
+        config_entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+        device = dr.async_get(hass).async_get_device({(DOMAIN, lettered)})
+        await _call(hass, SERVICE_PAUSE_CHARGING, device_id=device.id)
 
     mocks["pause_transaction"].assert_called_once_with(SESSION_UID)
 
@@ -137,12 +144,11 @@ async def test_registering_the_actions_creates_all_three(hass: HomeAssistant) ->
 
 
 async def _assert_validation_error(
-    hass, mocks, translation_key, service=SERVICE_PAUSE_CHARGING, **data
+    hass, mocks, translation_key, service=SERVICE_PAUSE_CHARGING, placeholders=None, **data
 ) -> None:
     with pytest.raises(ServiceValidationError) as err:
         await _call(hass, service, **data)
-    assert err.value.translation_domain == DOMAIN
-    assert err.value.translation_key == translation_key
+    assert_translated(err.value, translation_key, **(placeholders or {}))
     for method in COMMANDS:
         mocks[method].assert_not_called()
 
@@ -211,7 +217,7 @@ async def test_charge_and_discharge_without_a_limit_are_validation_errors(
     with _api_mocks() as mocks:
         device_id = await _setup(hass, config_entry)
         await _assert_validation_error(
-            hass, mocks, "interrupt_limit_required",
+            hass, mocks, "interrupt_limit_required", placeholders={"mode": mode},
             service=SERVICE_INTERRUPT_CHARGING, device_id=device_id, mode=mode,
         )
     mocks["get_active_transactions"].assert_not_called()
@@ -224,7 +230,7 @@ async def test_a_limit_on_a_mode_without_one_is_a_validation_error(
     with _api_mocks() as mocks:
         device_id = await _setup(hass, config_entry)
         await _assert_validation_error(
-            hass, mocks, "interrupt_limit_not_allowed",
+            hass, mocks, "interrupt_limit_not_allowed", placeholders={"mode": mode},
             service=SERVICE_INTERRUPT_CHARGING, device_id=device_id, mode=mode, limit=10,
         )
 
@@ -253,12 +259,11 @@ async def test_interrupt_schema_rejects_bad_mode_and_limit(
 # -- API failures: HomeAssistantError -------------------------------------------
 
 
-async def _assert_command_error(hass, translation_key, device_id) -> None:
+async def _assert_command_error(hass, translation_key, device_id, **placeholders) -> None:
     with pytest.raises(HomeAssistantError) as err:
         await _call(hass, SERVICE_PAUSE_CHARGING, device_id=device_id)
     assert not isinstance(err.value, ServiceValidationError)
-    assert err.value.translation_domain == DOMAIN
-    assert err.value.translation_key == translation_key
+    assert_translated(err.value, translation_key, **placeholders)
 
 
 async def test_a_refused_command_is_a_home_assistant_error_and_no_refresh(
@@ -268,7 +273,9 @@ async def test_a_refused_command_is_a_home_assistant_error_and_no_refresh(
         device_id = await _setup(hass, config_entry)
         coordinator = config_entry.runtime_data.coordinator
         with patch.object(coordinator, "async_request_refresh", AsyncMock()) as refresh:
-            await _assert_command_error(hass, "charging_command_refused", device_id)
+            await _assert_command_error(
+                hass, "charging_command_refused", device_id, service=SERVICE_PAUSE_CHARGING
+            )
     refresh.assert_not_awaited()
 
 
@@ -329,3 +336,21 @@ async def test_a_refused_token_refresh_starts_reauth_without_resending(
 
     flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
     assert (mocks["pause_transaction"].call_count, len(flows)) == (1, 1)
+
+
+async def test_a_lapsed_login_while_finding_the_session_starts_reauth(
+    hass: HomeAssistant, config_entry
+) -> None:
+    with _api_mocks(
+        get_active_transactions={"side_effect": IndraAuthError("401")},
+        refresh_token={"return_value": False},
+    ) as mocks:
+        device_id = await _setup(hass, config_entry)
+        await _assert_command_error(hass, "charging_command_auth_failed", device_id)
+        await hass.async_block_till_done()
+
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert ([flow["context"]["source"] for flow in flows], mocks["pause_transaction"].called) == (
+        ["reauth"],
+        False,
+    )
