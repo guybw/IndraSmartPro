@@ -4,7 +4,7 @@
   "categories": ["energy.ev_charging"],
   "codeowners": ["@guybw"],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": ["recorder"],
   "documentation": "https://github.com/guybw/IndraSmartPro",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/guybw/IndraSmartPro/issues",

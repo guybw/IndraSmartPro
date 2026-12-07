@@ -25,6 +25,7 @@ async def test_setting_up_the_integration_runs_every_service_registrar(
 
 INDRA_ACTIONS = {
     "get_sessions",
+    "import_statistics",
 }
 
 
