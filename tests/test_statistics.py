@@ -3,7 +3,7 @@
 import json
 import math
 from functools import partial
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -649,8 +649,9 @@ async def test_a_later_start_with_reports_matches_a_full_import(
 async def test_a_reimport_fetches_only_the_reports_that_can_still_change(
     london, config_entry
 ) -> None:
-    """Today is 6 Dec: today is never read, and days before the 4th are cached."""
-    with mock_api(**FakeHistoryApi([]).overrides()) as mocks:
+    """Today is 6 Dec: today is never read, and filed days before the 4th are cached."""
+    filed = {date(2026, 11, 1) + timedelta(days=n): 1.0 for n in range(36)}
+    with mock_api(**FakeHistoryApi([], daily_kwh=filed).overrides()) as mocks:
         await _setup(london, config_entry)
         await _import(london, start_date="2026-11-01")
         mocks["get_daily_report"].reset_mock()

@@ -44,8 +44,11 @@ figures are meant to differ.
 - **Today is never read or scaled.** Its report is still growing and its noon may be in
   the future; the next import rewrites it.
 - **Reports are cached** in their own Store (`indra_daily_reports`, `reports.py`) for days
-  more than 2 days old, missing reports included, so a re-import over 800+ days fetches
-  two reports. Days read before an API failure stay cached. A separate Store from
+  more than 2 days old, so a re-import over 800+ days fetches two reports. A missing
+  report is cached only once the day is more than 30 days old
+  (`REPORT_MISSING_FINAL_AFTER`): a charger that uploads late can still get its day filed,
+  and a re-import refetches at most about 30 missing days. The 30 is a judgement, not a
+  measurement. Days read before an API failure stay cached. A separate Store from
   `indra_sessions`, because two writers to one Store would overwrite each other's key.
 - A malformed report raises ValueError (`statistics_malformed_response`) rather than
   counting as missing, matching how malformed sessions are handled.

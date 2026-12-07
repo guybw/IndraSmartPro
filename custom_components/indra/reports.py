@@ -29,6 +29,10 @@ STORAGE_VERSION = 1
 # A recent day's report can still grow: a session may not have finished,
 # or Indra may not have filed it yet. Days older than this are final.
 REPORT_FINAL_AFTER = timedelta(days=2)
+# A day with no report may still get one if a charger uploads late, so its
+# absence is only final after this long. A judgement, not a measurement: it
+# bounds a re-import's refetches to about this many days.
+REPORT_MISSING_FINAL_AFTER = timedelta(days=30)
 
 
 def report_energy_kwh(raw: Any) -> float | None:
@@ -58,6 +62,12 @@ def _days(first: date, last: date) -> Iterator[date]:
         day += timedelta(days=1)
 
 
+def _is_final(day: date, energy: float | None, today: date) -> bool:
+    """Whether ``day``'s report, or its absence, can no longer change."""
+    settles_after = REPORT_FINAL_AFTER if energy is not None else REPORT_MISSING_FINAL_AFTER
+    return day < today - settles_after
+
+
 def _cached_value(value: Any) -> bool:
     """Whether a stored day holds something this version wrote."""
     return value is None or (isinstance(value, int | float) and not isinstance(value, bool))
@@ -82,7 +92,7 @@ class EnergyReports:
         report propagate. Days read before a failure stay cached.
         """
         cache = await self._async_load()
-        final_before = dt_util.now().date() - REPORT_FINAL_AFTER
+        today = dt_util.now().date()
         energy: dict[date, float | None] = {}
         fetched_final = False
         try:
@@ -92,7 +102,7 @@ class EnergyReports:
                     energy[day] = cache[key]
                     continue
                 energy[day] = await self._async_fetch_day(day)
-                if day < final_before:
+                if _is_final(day, energy[day], today):
                     cache[key] = energy[day]
                     fetched_final = True
         finally:

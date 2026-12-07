@@ -1,6 +1,6 @@
 """Tests for reading Indra's daily and monthly energy reports."""
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -9,6 +9,7 @@ from homeassistant.helpers.storage import Store
 
 from custom_components.indra.api import IndraApi, IndraApiError
 from custom_components.indra.reports import (
+    REPORT_MISSING_FINAL_AFTER,
     STORAGE_KEY,
     STORAGE_VERSION,
     EnergyReports,
@@ -87,11 +88,33 @@ async def test_days_older_than_two_days_are_not_fetched_again(frozen) -> None:
         )
 
     fetched = [call.args[0] for call in mocks["get_daily_report"].call_args_list]
+    # 2 December has no report yet, so it is asked for again; see below.
     assert (fetched, energy[date(2026, 12, 2)], energy[date(2026, 12, 3)]) == (
-        [date(2026, 12, 4), date(2026, 12, 5)],
+        [date(2026, 12, 2), date(2026, 12, 4), date(2026, 12, 5)],
         None,
         3,
     )
+
+
+async def _fetches_on_a_second_read(hass: HomeAssistant, day: date) -> int:
+    with mock_api(get_daily_report={"return_value": None}) as mocks:
+        await _reports(hass).async_daily_energy(day, day)
+        mocks["get_daily_report"].reset_mock()
+        await _reports(hass).async_daily_energy(day, day)
+    return mocks["get_daily_report"].call_count
+
+
+async def test_a_recently_missing_report_is_asked_for_again(frozen) -> None:
+    """A charger that uploads late can still get its day's report filed."""
+    recent = NOW.date() - REPORT_MISSING_FINAL_AFTER + timedelta(days=1)
+
+    assert await _fetches_on_a_second_read(frozen, recent) == 1
+
+
+async def test_a_long_missing_report_is_not_asked_for_again(frozen) -> None:
+    old = NOW.date() - REPORT_MISSING_FINAL_AFTER - timedelta(days=1)
+
+    assert await _fetches_on_a_second_read(frozen, old) == 0
 
 
 async def test_days_read_before_a_failure_are_kept(frozen) -> None:
