@@ -3,6 +3,7 @@
 import base64
 import json
 import logging
+import math
 import uuid
 from datetime import date, datetime, timezone
 from typing import Any
@@ -62,6 +63,7 @@ class IndraApi:
         url: str,
         name: str,
         params: dict[str, str] | None = None,
+        json_body: dict[str, Any] | None = None,
     ) -> requests.Response:
         """Send a request with a timeout.
 
@@ -73,10 +75,12 @@ class IndraApi:
         out on purpose: some URLs carry the account email and mobile key
         (the two halves of the magic link login), and requests' own error
         text repeats the URL, so only the error type is kept.
+
+        ``json_body``, when given, is sent as the JSON request body.
         """
         try:
             return self._session.request(
-                method, url, params=params, timeout=REQUEST_TIMEOUT
+                method, url, params=params, json=json_body, timeout=REQUEST_TIMEOUT
             )
         except requests.RequestException as err:
             raise IndraApiError(
@@ -237,6 +241,78 @@ class IndraApi:
         """Unlock the charger."""
         # Note: Unlock endpoint doesn't have /api/ prefix
         return self._command("PUT", f"{API_URL}/unlock/{device_uid}", "unlock", (200,))
+
+    # -- commands on the charging session in progress ---------------------------
+
+    INTERRUPT_MODES = ("idle", "charge", "discharge", "exportmatch", "loadmatch", "clear")
+    # The modes whose request body (TransactionLimitChargingRequest) requires
+    # limitAmps; the others take no body at all.
+    INTERRUPT_MODES_WITH_LIMIT = frozenset({"charge", "discharge"})
+    _SESSION_COMMAND_OK_STATUSES = (200, 202)
+
+    def pause_transaction(self, transaction_uid: str) -> bool:
+        """Pause a charging session. True if the API accepted the command."""
+        url = f"{API_URL}/api/transactions/{_uid(transaction_uid)}/pause"
+        return self._session_command("POST", url, "pause_transaction")
+
+    def resume_transaction(self, transaction_uid: str) -> bool:
+        """Resume a paused charging session. True if the API accepted it."""
+        url = f"{API_URL}/api/transactions/{_uid(transaction_uid)}/resume"
+        return self._session_command("POST", url, "resume_transaction")
+
+    def interrupt_transaction(
+        self, transaction_uid: str, mode: str, limit: float | None = None
+    ) -> bool:
+        """Switch a charging session to another mode until cleared.
+
+        ``limit`` (amps) is required for charge and discharge and refused for
+        every other mode. Bad input raises ValueError before any request.
+        """
+        uid = _uid(transaction_uid)
+        if mode not in self.INTERRUPT_MODES:
+            raise ValueError(f"Unknown interrupt mode: {mode!r}")
+        body = self._interrupt_body(mode, limit)
+        # One route per mode, spelled out as the swagger lists them, so every
+        # URL this can send is one the swagger defines.
+        routes = {
+            "idle": ("POST", f"{API_URL}/api/transactions/{uid}/interrupt/idle"),
+            "charge": ("POST", f"{API_URL}/api/transactions/{uid}/interrupt/charge"),
+            "discharge": ("POST", f"{API_URL}/api/transactions/{uid}/interrupt/discharge"),
+            "exportmatch": ("POST", f"{API_URL}/api/transactions/{uid}/interrupt/exportmatch"),
+            "loadmatch": ("POST", f"{API_URL}/api/transactions/{uid}/interrupt/loadmatch"),
+            "clear": ("POST", f"{API_URL}/api/transactions/{uid}/interrupt/clear"),
+        }
+        method, url = routes[mode]
+        return self._session_command(method, url, f"interrupt_{mode}", body)
+
+    @classmethod
+    def _interrupt_body(cls, mode: str, limit: float | None) -> dict[str, float] | None:
+        """The request body the swagger defines for ``mode``, validated."""
+        if mode not in cls.INTERRUPT_MODES_WITH_LIMIT:
+            if limit is not None:
+                raise ValueError(f"Interrupt mode {mode!r} takes no limit")
+            return None
+        is_number = isinstance(limit, (int, float)) and not isinstance(limit, bool)
+        if not is_number or not math.isfinite(limit) or limit <= 0:
+            raise ValueError(f"Interrupt mode {mode!r} needs a positive limit in amps")
+        return {"limitAmps": float(limit)}
+
+    def _session_command(
+        self, method: str, url: str, name: str, body: dict[str, Any] | None = None
+    ) -> bool:
+        """Send a session command: True on 200/202, False if refused or unsent.
+
+        Unlike the charger switches' commands, a 401 raises IndraAuthError,
+        so the caller can tell an expired login from a refused command.
+        """
+        try:
+            response = self._request(method, url, name, json_body=body)
+        except IndraApiError as err:
+            _LOGGER.warning("%s", err)
+            return False
+        if response.status_code == 401:
+            raise IndraAuthError("Authentication failed")
+        return response.status_code in self._SESSION_COMMAND_OK_STATUSES
 
     def get_schedules(self) -> list[dict[str, Any]]:
         """Get charging schedules."""
