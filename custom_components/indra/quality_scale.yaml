@@ -22,8 +22,8 @@ rules:
     status: todo
     comment: The API client lives in this repo (api.py) rather than in a published, versioned library.
   docs-actions:
-    status: exempt
-    comment: The integration registers no actions yet.
+    status: todo
+    comment: The README does not document the actions yet.
   docs-high-level-description:
     status: done
     comment: README "About the Indra Smart PRO" describes the charger and the brand.
@@ -44,7 +44,7 @@ rules:
     comment: IndraEntity sets _attr_has_entity_name for every entity.
   runtime-data:
     status: done
-    comment: The coordinator is kept in entry.runtime_data (IndraRuntimeData).
+    comment: The coordinator, session history and history coordinator are kept in entry.runtime_data (IndraRuntimeData).
   test-before-configure:
     status: done
     comment: The config flow completes the magic-link login and lists devices before creating the entry.
@@ -58,7 +58,7 @@ rules:
   # Silver
   action-exceptions:
     status: todo
-    comment: A failed switch command reverts the state and logs an error instead of raising HomeAssistantError.
+    comment: Every action raises ServiceValidationError for bad input and HomeAssistantError for API failures; a failed switch command still reverts the state and logs an error instead of raising.
   config-entry-unloading:
     status: done
     comment: async_unload_entry unloads all platforms; runtime data goes with the entry.
@@ -70,7 +70,7 @@ rules:
     comment: README "Configuration" explains the email and magic-link steps.
   entity-unavailable:
     status: done
-    comment: Coordinator entities go unavailable when a poll fails; the solar switch also does when solar status is missing.
+    comment: Coordinator entities go unavailable when a poll fails; the solar switch also does when solar status is missing, and the monthly energy sensors when the history cannot be read.
   integration-owner:
     status: done
     comment: manifest.json lists a codeowner.
@@ -135,10 +135,10 @@ rules:
     comment: No entity is disabled by default; noisy diagnostics such as grid frequency are candidates.
   entity-translations:
     status: todo
-    comment: Entity names are hard-coded in Python; strings.json has names but no entity sets translation_key.
+    comment: Only the two monthly energy sensors set translation_key; every other entity name is hard-coded in Python.
   exception-translations:
     status: todo
-    comment: Exceptions raised to the user carry English text, not translation keys.
+    comment: Every action error carries a translation key with a message in strings.json; setup and poll failures (ConfigEntryNotReady, ConfigEntryAuthFailed, UpdateFailed) still carry English text.
   icon-translations:
     status: todo
     comment: Icons are set in Python; there is no icons.json.
