@@ -16,6 +16,7 @@ from custom_components.indra.coordinator import (
 )
 from custom_components.indra.coordinator import IndraDataUpdateCoordinator
 from custom_components.indra.data import IndraRuntimeData
+from custom_components.indra.sessions import SessionHistory
 
 from . import fixtures
 from .conftest import mock_api
@@ -49,6 +50,7 @@ async def test_coordinator_lives_in_entry_runtime_data(
         await _setup(hass, config_entry)
         assert isinstance(config_entry.runtime_data, IndraRuntimeData)
         assert isinstance(config_entry.runtime_data.coordinator, IndraDataUpdateCoordinator)
+        assert isinstance(config_entry.runtime_data.history, SessionHistory)
         assert DOMAIN not in hass.data
 
 
