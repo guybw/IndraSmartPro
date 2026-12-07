@@ -1,0 +1,103 @@
+{
+  "entity": {
+    "sensor": {
+      "charger_mode": {
+        "default": "mdi:ev-station"
+      },
+      "cable_state": {
+        "default": "mdi:ev-plug-type2",
+        "state": {
+          "charging": "mdi:battery-charging",
+          "disabled": "mdi:pause-circle-outline",
+          "disconnected": "mdi:power-plug-off",
+          "unplugged": "mdi:power-plug-off"
+        }
+      },
+      "boost": {
+        "default": "mdi:lightning-bolt"
+      },
+      "device_locked": {
+        "default": "mdi:lock"
+      },
+      "power": {
+        "default": "mdi:flash"
+      },
+      "current": {
+        "default": "mdi:current-ac"
+      },
+      "voltage": {
+        "default": "mdi:sine-wave"
+      },
+      "temperature": {
+        "default": "mdi:thermometer"
+      },
+      "current_session_energy": {
+        "default": "mdi:battery-charging"
+      },
+      "session_energy": {
+        "default": "mdi:battery-charging"
+      },
+      "total_energy": {
+        "default": "mdi:counter"
+      },
+      "ct_clamp": {
+        "default": "mdi:transmission-tower"
+      },
+      "frequency": {
+        "default": "mdi:sine-wave"
+      },
+      "schedule": {
+        "default": "mdi:calendar-clock"
+      }
+    },
+    "binary_sensor": {
+      "connected": {
+        "default": "mdi:wifi",
+        "state": {
+          "off": "mdi:wifi-off"
+        }
+      },
+      "charging": {
+        "default": "mdi:battery-charging",
+        "state": {
+          "off": "mdi:battery"
+        }
+      },
+      "cable_connected": {
+        "default": "mdi:ev-plug-type2",
+        "state": {
+          "off": "mdi:power-plug-off"
+        }
+      },
+      "supply_issue": {
+        "default": "mdi:alert-circle"
+      },
+      "charge_interrupted": {
+        "default": "mdi:alert"
+      },
+      "device_fault": {
+        "default": "mdi:alert-octagon"
+      },
+      "low_current": {
+        "default": "mdi:current-ac"
+      }
+    },
+    "switch": {
+      "boost": {
+        "default": "mdi:lightning-bolt",
+        "state": {
+          "off": "mdi:lightning-bolt-outline"
+        }
+      },
+      "lock": {
+        "default": "mdi:lock",
+        "state": {
+          "off": "mdi:lock-open-variant"
+        }
+      },
+      "solar": {
+        "default": "mdi:solar-power"
+      }
+    }
+  }
+}

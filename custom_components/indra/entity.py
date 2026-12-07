@@ -40,6 +40,9 @@ class IndraEntity(CoordinatorEntity[IndraDataUpdateCoordinator]):
         super().__init__(coordinator)
         self._device_uid = device_uid
         self._attr_unique_id = f"{device_uid}_{key}"
+        # The name (strings.json) and icon (icons.json) are looked up by the
+        # same key that makes the unique id, so the three cannot drift apart.
+        self._attr_translation_key = key
         device = self.device_data.get("device_info", {})
         self._attr_device_info = build_device_info(device_uid, device)
 

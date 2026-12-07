@@ -3,8 +3,7 @@
   "binary_sensor:11111111-2222-4333-8444-555555555555_cable_connected": {
    "attributes": {
     "device_class": "plug",
-    "friendly_name": "Indra Smart PRO Cable Connected",
-    "icon": "mdi:ev-plug-type2"
+    "friendly_name": "Indra Smart PRO Cable Connected"
    },
    "device": {
     "identifiers": [
@@ -25,8 +24,7 @@
   "binary_sensor:11111111-2222-4333-8444-555555555555_charge_interrupted": {
    "attributes": {
     "device_class": "problem",
-    "friendly_name": "Indra Smart PRO Charge Interrupted",
-    "icon": "mdi:alert"
+    "friendly_name": "Indra Smart PRO Charge Interrupted"
    },
    "device": {
     "identifiers": [
@@ -47,8 +45,7 @@
   "binary_sensor:11111111-2222-4333-8444-555555555555_charging": {
    "attributes": {
     "device_class": "battery_charging",
-    "friendly_name": "Indra Smart PRO Charging",
-    "icon": "mdi:battery-charging"
+    "friendly_name": "Indra Smart PRO Charging"
    },
    "device": {
     "identifiers": [
@@ -69,8 +66,7 @@
   "binary_sensor:11111111-2222-4333-8444-555555555555_connected": {
    "attributes": {
     "device_class": "connectivity",
-    "friendly_name": "Indra Smart PRO Connected",
-    "icon": "mdi:wifi"
+    "friendly_name": "Indra Smart PRO Connected"
    },
    "device": {
     "identifiers": [
@@ -91,8 +87,7 @@
   "binary_sensor:11111111-2222-4333-8444-555555555555_device_fault": {
    "attributes": {
     "device_class": "problem",
-    "friendly_name": "Indra Smart PRO Device Fault",
-    "icon": "mdi:alert-octagon"
+    "friendly_name": "Indra Smart PRO Device Fault"
    },
    "device": {
     "identifiers": [
@@ -113,8 +108,7 @@
   "binary_sensor:11111111-2222-4333-8444-555555555555_low_current": {
    "attributes": {
     "device_class": "problem",
-    "friendly_name": "Indra Smart PRO Low Current Warning",
-    "icon": "mdi:current-ac"
+    "friendly_name": "Indra Smart PRO Low Current Warning"
    },
    "device": {
     "identifiers": [
@@ -135,8 +129,7 @@
   "binary_sensor:11111111-2222-4333-8444-555555555555_supply_issue": {
    "attributes": {
     "device_class": "problem",
-    "friendly_name": "Indra Smart PRO Supply Issue",
-    "icon": "mdi:alert-circle"
+    "friendly_name": "Indra Smart PRO Supply Issue"
    },
    "device": {
     "identifiers": [
@@ -156,8 +149,7 @@
   },
   "sensor:11111111-2222-4333-8444-555555555555_boost": {
    "attributes": {
-    "friendly_name": "Indra Smart PRO Boost Active",
-    "icon": "mdi:lightning-bolt"
+    "friendly_name": "Indra Smart PRO Boost Active"
    },
    "device": {
     "identifiers": [
@@ -177,8 +169,7 @@
   },
   "sensor:11111111-2222-4333-8444-555555555555_cable_state": {
    "attributes": {
-    "friendly_name": "Indra Smart PRO Charger State",
-    "icon": "mdi:ev-plug-type2"
+    "friendly_name": "Indra Smart PRO Charger State"
    },
    "device": {
     "identifiers": [
@@ -198,8 +189,7 @@
   },
   "sensor:11111111-2222-4333-8444-555555555555_charger_mode": {
    "attributes": {
-    "friendly_name": "Indra Smart PRO Charger Mode",
-    "icon": "mdi:ev-station"
+    "friendly_name": "Indra Smart PRO Charger Mode"
    },
    "device": {
     "identifiers": [
@@ -221,7 +211,6 @@
    "attributes": {
     "device_class": "power",
     "friendly_name": "Indra Smart PRO Grid Power (CT Clamp)",
-    "icon": "mdi:transmission-tower",
     "state_class": "measurement",
     "unit_of_measurement": "kW"
    },
@@ -245,7 +234,6 @@
    "attributes": {
     "device_class": "current",
     "friendly_name": "Indra Smart PRO Charging Current",
-    "icon": "mdi:current-ac",
     "state_class": "measurement",
     "unit_of_measurement": "A"
    },
@@ -269,7 +257,6 @@
    "attributes": {
     "device_class": "energy",
     "friendly_name": "Indra Smart PRO Current Session Energy",
-    "icon": "mdi:battery-charging",
     "state_class": "total",
     "unit_of_measurement": "kWh"
    },
@@ -291,8 +278,7 @@
   },
   "sensor:11111111-2222-4333-8444-555555555555_device_locked": {
    "attributes": {
-    "friendly_name": "Indra Smart PRO Locked",
-    "icon": "mdi:lock"
+    "friendly_name": "Indra Smart PRO Locked"
    },
    "device": {
     "identifiers": [
@@ -364,7 +350,6 @@
    "attributes": {
     "device_class": "frequency",
     "friendly_name": "Indra Smart PRO Grid Frequency",
-    "icon": "mdi:sine-wave",
     "state_class": "measurement",
     "unit_of_measurement": "Hz"
    },
@@ -388,7 +373,6 @@
    "attributes": {
     "device_class": "power",
     "friendly_name": "Indra Smart PRO Charging Power",
-    "icon": "mdi:flash",
     "state_class": "measurement",
     "unit_of_measurement": "kW"
    },
@@ -413,7 +397,6 @@
     "days": "MON,TUE,WED,THU,FRI",
     "end_time": "05:30",
     "friendly_name": "Indra Smart PRO Charging Schedule",
-    "icon": "mdi:calendar-clock",
     "start_time": "23:30",
     "target_unit": "PERCENT",
     "target_value": 80
@@ -438,7 +421,6 @@
    "attributes": {
     "device_class": "energy",
     "friendly_name": "Indra Smart PRO Last Session Energy",
-    "icon": "mdi:battery-charging",
     "state_class": "total",
     "unit_of_measurement": "kWh"
    },
@@ -462,7 +444,6 @@
    "attributes": {
     "device_class": "temperature",
     "friendly_name": "Indra Smart PRO Temperature",
-    "icon": "mdi:thermometer",
     "state_class": "measurement",
     "unit_of_measurement": "\u00b0C"
    },
@@ -486,7 +467,6 @@
    "attributes": {
     "device_class": "energy",
     "friendly_name": "Indra Smart PRO Total Energy",
-    "icon": "mdi:counter",
     "state_class": "total_increasing",
     "unit_of_measurement": "kWh"
    },
@@ -510,7 +490,6 @@
    "attributes": {
     "device_class": "voltage",
     "friendly_name": "Indra Smart PRO Voltage",
-    "icon": "mdi:sine-wave",
     "state_class": "measurement",
     "unit_of_measurement": "V"
    },
@@ -533,8 +512,7 @@
   "switch:11111111-2222-4333-8444-555555555555_boost": {
    "attributes": {
     "device_class": "switch",
-    "friendly_name": "Indra Smart PRO Boost Charging",
-    "icon": "mdi:lightning-bolt"
+    "friendly_name": "Indra Smart PRO Boost Charging"
    },
    "device": {
     "identifiers": [
@@ -555,8 +533,7 @@
   "switch:11111111-2222-4333-8444-555555555555_lock": {
    "attributes": {
     "device_class": "switch",
-    "friendly_name": "Indra Smart PRO Lock Charger",
-    "icon": "mdi:lock"
+    "friendly_name": "Indra Smart PRO Lock Charger"
    },
    "device": {
     "identifiers": [
@@ -577,8 +554,7 @@
   "switch:11111111-2222-4333-8444-555555555555_solar": {
    "attributes": {
     "device_class": "switch",
-    "friendly_name": "Indra Smart PRO Solar Matching",
-    "icon": "mdi:solar-power"
+    "friendly_name": "Indra Smart PRO Solar Matching"
    },
    "device": {
     "identifiers": [
@@ -601,8 +577,7 @@
   "binary_sensor:11111111-2222-4333-8444-555555555555_cable_connected": {
    "attributes": {
     "device_class": "plug",
-    "friendly_name": "Indra Smart PRO Cable Connected",
-    "icon": "mdi:ev-plug-type2"
+    "friendly_name": "Indra Smart PRO Cable Connected"
    },
    "device": {
     "identifiers": [
@@ -623,8 +598,7 @@
   "binary_sensor:11111111-2222-4333-8444-555555555555_charge_interrupted": {
    "attributes": {
     "device_class": "problem",
-    "friendly_name": "Indra Smart PRO Charge Interrupted",
-    "icon": "mdi:alert"
+    "friendly_name": "Indra Smart PRO Charge Interrupted"
    },
    "device": {
     "identifiers": [
@@ -645,8 +619,7 @@
   "binary_sensor:11111111-2222-4333-8444-555555555555_charging": {
    "attributes": {
     "device_class": "battery_charging",
-    "friendly_name": "Indra Smart PRO Charging",
-    "icon": "mdi:battery-charging"
+    "friendly_name": "Indra Smart PRO Charging"
    },
    "device": {
     "identifiers": [
@@ -667,8 +640,7 @@
   "binary_sensor:11111111-2222-4333-8444-555555555555_connected": {
    "attributes": {
     "device_class": "connectivity",
-    "friendly_name": "Indra Smart PRO Connected",
-    "icon": "mdi:wifi"
+    "friendly_name": "Indra Smart PRO Connected"
    },
    "device": {
     "identifiers": [
@@ -689,8 +661,7 @@
   "binary_sensor:11111111-2222-4333-8444-555555555555_device_fault": {
    "attributes": {
     "device_class": "problem",
-    "friendly_name": "Indra Smart PRO Device Fault",
-    "icon": "mdi:alert-octagon"
+    "friendly_name": "Indra Smart PRO Device Fault"
    },
    "device": {
     "identifiers": [
@@ -711,8 +682,7 @@
   "binary_sensor:11111111-2222-4333-8444-555555555555_low_current": {
    "attributes": {
     "device_class": "problem",
-    "friendly_name": "Indra Smart PRO Low Current Warning",
-    "icon": "mdi:current-ac"
+    "friendly_name": "Indra Smart PRO Low Current Warning"
    },
    "device": {
     "identifiers": [
@@ -733,8 +703,7 @@
   "binary_sensor:11111111-2222-4333-8444-555555555555_supply_issue": {
    "attributes": {
     "device_class": "problem",
-    "friendly_name": "Indra Smart PRO Supply Issue",
-    "icon": "mdi:alert-circle"
+    "friendly_name": "Indra Smart PRO Supply Issue"
    },
    "device": {
     "identifiers": [
@@ -754,8 +723,7 @@
   },
   "sensor:11111111-2222-4333-8444-555555555555_boost": {
    "attributes": {
-    "friendly_name": "Indra Smart PRO Boost Active",
-    "icon": "mdi:lightning-bolt"
+    "friendly_name": "Indra Smart PRO Boost Active"
    },
    "device": {
     "identifiers": [
@@ -775,8 +743,7 @@
   },
   "sensor:11111111-2222-4333-8444-555555555555_cable_state": {
    "attributes": {
-    "friendly_name": "Indra Smart PRO Charger State",
-    "icon": "mdi:ev-plug-type2"
+    "friendly_name": "Indra Smart PRO Charger State"
    },
    "device": {
     "identifiers": [
@@ -796,8 +763,7 @@
   },
   "sensor:11111111-2222-4333-8444-555555555555_charger_mode": {
    "attributes": {
-    "friendly_name": "Indra Smart PRO Charger Mode",
-    "icon": "mdi:ev-station"
+    "friendly_name": "Indra Smart PRO Charger Mode"
    },
    "device": {
     "identifiers": [
@@ -819,7 +785,6 @@
    "attributes": {
     "device_class": "power",
     "friendly_name": "Indra Smart PRO Grid Power (CT Clamp)",
-    "icon": "mdi:transmission-tower",
     "state_class": "measurement",
     "unit_of_measurement": "kW"
    },
@@ -843,7 +808,6 @@
    "attributes": {
     "device_class": "current",
     "friendly_name": "Indra Smart PRO Charging Current",
-    "icon": "mdi:current-ac",
     "state_class": "measurement",
     "unit_of_measurement": "A"
    },
@@ -867,7 +831,6 @@
    "attributes": {
     "device_class": "energy",
     "friendly_name": "Indra Smart PRO Current Session Energy",
-    "icon": "mdi:battery-charging",
     "state_class": "total",
     "unit_of_measurement": "kWh"
    },
@@ -889,8 +852,7 @@
   },
   "sensor:11111111-2222-4333-8444-555555555555_device_locked": {
    "attributes": {
-    "friendly_name": "Indra Smart PRO Locked",
-    "icon": "mdi:lock"
+    "friendly_name": "Indra Smart PRO Locked"
    },
    "device": {
     "identifiers": [
@@ -962,7 +924,6 @@
    "attributes": {
     "device_class": "frequency",
     "friendly_name": "Indra Smart PRO Grid Frequency",
-    "icon": "mdi:sine-wave",
     "state_class": "measurement",
     "unit_of_measurement": "Hz"
    },
@@ -986,7 +947,6 @@
    "attributes": {
     "device_class": "power",
     "friendly_name": "Indra Smart PRO Charging Power",
-    "icon": "mdi:flash",
     "state_class": "measurement",
     "unit_of_measurement": "kW"
    },
@@ -1008,8 +968,7 @@
   },
   "sensor:11111111-2222-4333-8444-555555555555_schedule": {
    "attributes": {
-    "friendly_name": "Indra Smart PRO Charging Schedule",
-    "icon": "mdi:calendar-clock"
+    "friendly_name": "Indra Smart PRO Charging Schedule"
    },
    "device": {
     "identifiers": [
@@ -1031,7 +990,6 @@
    "attributes": {
     "device_class": "energy",
     "friendly_name": "Indra Smart PRO Last Session Energy",
-    "icon": "mdi:battery-charging",
     "range_added_miles": 75.9,
     "session_end": "2026-11-03T07:34:44.666Z",
     "session_start": "2026-11-02T20:29:59.917Z",
@@ -1058,7 +1016,6 @@
    "attributes": {
     "device_class": "temperature",
     "friendly_name": "Indra Smart PRO Temperature",
-    "icon": "mdi:thermometer",
     "state_class": "measurement",
     "unit_of_measurement": "\u00b0C"
    },
@@ -1082,7 +1039,6 @@
    "attributes": {
     "device_class": "energy",
     "friendly_name": "Indra Smart PRO Total Energy",
-    "icon": "mdi:counter",
     "state_class": "total_increasing",
     "unit_of_measurement": "kWh"
    },
@@ -1106,7 +1062,6 @@
    "attributes": {
     "device_class": "voltage",
     "friendly_name": "Indra Smart PRO Voltage",
-    "icon": "mdi:sine-wave",
     "state_class": "measurement",
     "unit_of_measurement": "V"
    },
@@ -1129,8 +1084,7 @@
   "switch:11111111-2222-4333-8444-555555555555_boost": {
    "attributes": {
     "device_class": "switch",
-    "friendly_name": "Indra Smart PRO Boost Charging",
-    "icon": "mdi:lightning-bolt"
+    "friendly_name": "Indra Smart PRO Boost Charging"
    },
    "device": {
     "identifiers": [
@@ -1151,8 +1105,7 @@
   "switch:11111111-2222-4333-8444-555555555555_lock": {
    "attributes": {
     "device_class": "switch",
-    "friendly_name": "Indra Smart PRO Lock Charger",
-    "icon": "mdi:lock"
+    "friendly_name": "Indra Smart PRO Lock Charger"
    },
    "device": {
     "identifiers": [
@@ -1173,8 +1126,7 @@
   "switch:11111111-2222-4333-8444-555555555555_solar": {
    "attributes": {
     "device_class": "switch",
-    "friendly_name": "Indra Smart PRO Solar Matching",
-    "icon": "mdi:solar-power"
+    "friendly_name": "Indra Smart PRO Solar Matching"
    },
    "device": {
     "identifiers": [

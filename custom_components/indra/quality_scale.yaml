@@ -134,14 +134,14 @@ rules:
     status: todo
     comment: No entity is disabled by default; noisy diagnostics such as grid frequency are candidates.
   entity-translations:
-    status: todo
-    comment: Only the two monthly energy sensors set translation_key; every other entity name is hard-coded in Python.
+    status: done
+    comment: Every entity's translation_key is its unique-id key (entity.py) and its name is in strings.json; tests/test_entity_metadata.py checks each one, and the snapshot holds entity ids and names unchanged.
   exception-translations:
     status: todo
     comment: Every action error carries a translation key with a message in strings.json; setup and poll failures (ConfigEntryNotReady, ConfigEntryAuthFailed, UpdateFailed) still carry English text.
   icon-translations:
-    status: todo
-    comment: Icons are set in Python; there is no icons.json.
+    status: done
+    comment: icons.json sets every icon, with state icons for the cable state, connectivity, cable, charging, boost and lock entities; no entity sets an icon in Python.
   reconfiguration-flow:
     status: exempt
     comment: The only setting is the account email; reauth covers logging in again, and a different email is a different account.

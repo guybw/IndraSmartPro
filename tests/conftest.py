@@ -4,7 +4,7 @@ import json
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from unittest.mock import patch
+from unittest.mock import PropertyMock, patch
 
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -34,6 +34,20 @@ def recorder_counted_as_loaded(request: pytest.FixtureRequest) -> None:
     """
     if "hass" in request.fixturenames and "recorder_mock" not in request.fixturenames:
         request.getfixturevalue("hass").config.components.add("recorder")
+
+
+@pytest.fixture
+def all_entities_enabled():
+    """Create every entity enabled, including those disabled by default.
+
+    For tests that read every entity's state, the snapshot among them.
+    """
+    with patch(
+        "homeassistant.helpers.entity.Entity.entity_registry_enabled_default",
+        new_callable=PropertyMock,
+        return_value=True,
+    ):
+        yield
 
 
 @pytest.fixture

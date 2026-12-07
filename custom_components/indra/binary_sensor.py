@@ -26,49 +26,35 @@ PARALLEL_UPDATES = 0
 BINARY_SENSOR_DESCRIPTIONS = [
     BinarySensorEntityDescription(
         key="connected",
-        name="Connected",
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
-        icon="mdi:wifi",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     BinarySensorEntityDescription(
         key="charging",
-        name="Charging",
         device_class=BinarySensorDeviceClass.BATTERY_CHARGING,
-        icon="mdi:battery-charging",
     ),
     BinarySensorEntityDescription(
         key="cable_connected",
-        name="Cable Connected",
         device_class=BinarySensorDeviceClass.PLUG,
-        icon="mdi:ev-plug-type2",
     ),
     BinarySensorEntityDescription(
         key="supply_issue",
-        name="Supply Issue",
         device_class=BinarySensorDeviceClass.PROBLEM,
-        icon="mdi:alert-circle",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     BinarySensorEntityDescription(
         key="charge_interrupted",
-        name="Charge Interrupted",
         device_class=BinarySensorDeviceClass.PROBLEM,
-        icon="mdi:alert",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     BinarySensorEntityDescription(
         key="device_fault",
-        name="Device Fault",
         device_class=BinarySensorDeviceClass.PROBLEM,
-        icon="mdi:alert-octagon",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     BinarySensorEntityDescription(
         key="low_current",
-        name="Low Current Warning",
         device_class=BinarySensorDeviceClass.PROBLEM,
-        icon="mdi:current-ac",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
 ]

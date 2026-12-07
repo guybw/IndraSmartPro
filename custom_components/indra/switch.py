@@ -117,8 +117,6 @@ class IndraCommandSwitch(IndraEntity, SwitchEntity):
 class IndraBoostSwitch(IndraCommandSwitch):
     """Indra boost charging switch."""
 
-    _attr_name = "Boost Charging"
-    _attr_icon = "mdi:lightning-bolt"
     _key = "boost"
     _turn_on_command = "start_boost"
     _turn_off_command = "stop_boost"
@@ -131,8 +129,6 @@ class IndraBoostSwitch(IndraCommandSwitch):
 class IndraLockSwitch(IndraCommandSwitch):
     """Indra charger lock switch."""
 
-    _attr_name = "Lock Charger"
-    _attr_icon = "mdi:lock"
     _key = "lock"
     _turn_on_command = "lock_charger"
     _turn_off_command = "unlock_charger"
@@ -145,8 +141,6 @@ class IndraLockSwitch(IndraCommandSwitch):
 class IndraSolarSwitch(IndraCommandSwitch):
     """Indra solar matching switch."""
 
-    _attr_name = "Solar Matching"
-    _attr_icon = "mdi:solar-power"
     _key = "solar"
     _turn_on_command = "enable_solar"
     _turn_off_command = "disable_solar"

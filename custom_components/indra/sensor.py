@@ -44,24 +44,16 @@ PARALLEL_UPDATES = 0
 STATUS_SENSOR_DESCRIPTIONS = [
     SensorEntityDescription(
         key="charger_mode",
-        name="Charger Mode",
-        icon="mdi:ev-station",
     ),
     SensorEntityDescription(
         key="cable_state",
-        name="Charger State",
-        icon="mdi:ev-plug-type2",
     ),
     SensorEntityDescription(
         key="boost",
-        name="Boost Active",
-        icon="mdi:lightning-bolt",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     SensorEntityDescription(
         key="device_locked",
-        name="Locked",
-        icon="mdi:lock",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
 ]
@@ -143,11 +135,9 @@ class IndraStatusSensor(IndraEntity, SensorEntity):
 class IndraPowerSensor(_FixedKeySensor):
     """Indra charging power sensor."""
 
-    _attr_name = "Charging Power"
     _attr_device_class = SensorDeviceClass.POWER
     _attr_native_unit_of_measurement = UnitOfPower.KILO_WATT
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:flash"
     _key = "power"
 
     @property
@@ -165,11 +155,9 @@ class IndraPowerSensor(_FixedKeySensor):
 class IndraCurrentSensor(_FixedKeySensor):
     """Indra charging current sensor."""
 
-    _attr_name = "Charging Current"
     _attr_device_class = SensorDeviceClass.CURRENT
     _attr_native_unit_of_measurement = UnitOfElectricCurrent.AMPERE
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:current-ac"
     _key = "current"
 
     @property
@@ -187,11 +175,9 @@ class IndraCurrentSensor(_FixedKeySensor):
 class IndraVoltageSensor(_FixedKeySensor):
     """Indra voltage sensor."""
 
-    _attr_name = "Voltage"
     _attr_device_class = SensorDeviceClass.VOLTAGE
     _attr_native_unit_of_measurement = UnitOfElectricPotential.VOLT
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:sine-wave"
     _key = "voltage"
 
     @property
@@ -209,11 +195,9 @@ class IndraVoltageSensor(_FixedKeySensor):
 class IndraTemperatureSensor(_FixedKeySensor):
     """Indra temperature sensor."""
 
-    _attr_name = "Temperature"
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:thermometer"
     _key = "temperature"
 
     @property
@@ -231,11 +215,9 @@ class IndraTemperatureSensor(_FixedKeySensor):
 class IndraCurrentSessionEnergySensor(_FixedKeySensor):
     """Indra current session energy - calculated from activeEnergyToEv delta since charging started."""
 
-    _attr_name = "Current Session Energy"
     _attr_device_class = SensorDeviceClass.ENERGY
     _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
     _attr_state_class = SensorStateClass.TOTAL
-    _attr_icon = "mdi:battery-charging"
     _key = "current_session_energy"
 
     @property
@@ -254,11 +236,9 @@ class IndraCurrentSessionEnergySensor(_FixedKeySensor):
 class IndraSessionEnergySensor(_FixedKeySensor):
     """Indra session energy sensor - energy from the last completed charging session."""
 
-    _attr_name = "Last Session Energy"
     _attr_device_class = SensorDeviceClass.ENERGY
     _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
     _attr_state_class = SensorStateClass.TOTAL
-    _attr_icon = "mdi:battery-charging"
     _key = "session_energy"
 
     @property
@@ -291,11 +271,9 @@ class IndraSessionEnergySensor(_FixedKeySensor):
 class IndraTotalEnergySensor(_FixedKeySensor):
     """Indra total energy sensor - lifetime energy delivered."""
 
-    _attr_name = "Total Energy"
     _attr_device_class = SensorDeviceClass.ENERGY
     _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
     _attr_state_class = SensorStateClass.TOTAL_INCREASING
-    _attr_icon = "mdi:counter"
     _key = "total_energy"
 
     @property
@@ -314,11 +292,9 @@ class IndraTotalEnergySensor(_FixedKeySensor):
 class IndraCtClampSensor(_FixedKeySensor):
     """Indra CT clamp sensor - grid power measurement."""
 
-    _attr_name = "Grid Power (CT Clamp)"
     _attr_device_class = SensorDeviceClass.POWER
     _attr_native_unit_of_measurement = UnitOfPower.KILO_WATT
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:transmission-tower"
     _key = "ct_clamp"
 
     @property
@@ -336,11 +312,9 @@ class IndraCtClampSensor(_FixedKeySensor):
 class IndraFrequencySensor(_FixedKeySensor):
     """Indra grid frequency sensor."""
 
-    _attr_name = "Grid Frequency"
     _attr_device_class = SensorDeviceClass.FREQUENCY
     _attr_native_unit_of_measurement = "Hz"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:sine-wave"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _key = "frequency"
 
@@ -359,8 +333,6 @@ class IndraFrequencySensor(_FixedKeySensor):
 class IndraScheduleSensor(_FixedKeySensor):
     """Indra charging schedule sensor."""
 
-    _attr_name = "Charging Schedule"
-    _attr_icon = "mdi:calendar-clock"
     _key = "schedule"
 
     @property
@@ -433,13 +405,10 @@ def _start_of_this_month(history: MonthlyHistory) -> datetime:
 # Monthly totals are shown to the nearest 10 Wh, as Indra reports them.
 MONTHLY_ENERGY_DISPLAY_PRECISION = 2
 
-# Each name is the fallback for its strings.json translation and matches it
-# exactly, so entity ids do not depend on whether translations have loaded.
 MONTHLY_ENERGY_DESCRIPTIONS: tuple[MonthlyEnergyDescription, ...] = (
     MonthlyEnergyDescription(
         key="energy_this_month",
         translation_key="energy_this_month",
-        name="Energy this month",
         device_class=SensorDeviceClass.ENERGY,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=MONTHLY_ENERGY_DISPLAY_PRECISION,
@@ -452,7 +421,6 @@ MONTHLY_ENERGY_DESCRIPTIONS: tuple[MonthlyEnergyDescription, ...] = (
     MonthlyEnergyDescription(
         key="energy_last_month",
         translation_key="energy_last_month",
-        name="Energy last month",
         device_class=SensorDeviceClass.ENERGY,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=MONTHLY_ENERGY_DISPLAY_PRECISION,
