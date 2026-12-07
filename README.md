@@ -68,6 +68,24 @@ If the search doesn't find it, add `https://github.com/guybw/IndraSmartPro` as a
 
 > **Important:** You must restart Home Assistant after installation for the integration to appear.
 
+### Deploying from a checkout (developers)
+`scripts/deploy_to_ha.sh` installs the committed integration on a Home Assistant OS host through the SSH add-on, which must be installed and reachable with your key or password:
+
+```bash
+scripts/deploy_to_ha.sh root@homeassistant.local 22222   # deploy HEAD
+scripts/deploy_to_ha.sh --rollback root@homeassistant.local 22222
+```
+
+Both the host and the SSH add-on's port are required. A deploy:
+
+1. refuses to run if the working tree has uncommitted changes, because it ships `HEAD`, not your files;
+2. copies the installed `/config/custom_components/indra` to `/config/indra-backup-<version>-<UTC time>`;
+3. unpacks `git archive HEAD custom_components/indra` into a staging folder and stops if it has no `manifest.json`;
+4. swaps it in and runs `ha core check`, putting the backup back if the check fails;
+5. runs `ha core restart`.
+
+`--rollback` puts the newest backup back and restarts; it uploads nothing, so it also runs with uncommitted changes. Backups are never deleted; remove old `indra-backup-*` folders yourself.
+
 ## Configuration
 
 Click the "Add Integration" badge above to jump straight to setup, or do it manually:
