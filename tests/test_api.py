@@ -123,6 +123,13 @@ def test_commands(stub):
     assert api.unlock_charger("d1") is False
 
 
+def test_a_command_rejected_with_401_is_an_auth_error(stub):
+    """An expired login must not look like a refused command."""
+    stub.routes[("PUT", "/lock/d1")] = (401, {})
+    with pytest.raises(IndraAuthError):
+        _api().lock_charger("d1")
+
+
 def test_auth_flow(stub):
     api = IndraApi("user@example.com", mobile_key="mk")
     assert api.validate_token() is False  # no token: no request made

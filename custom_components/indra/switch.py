@@ -1,18 +1,20 @@
 """Switch platform for Indra EV Charger."""
 
-import logging
 from abc import abstractmethod
+from functools import partial
 from typing import Any
 
 from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .api import IndraApiError, IndraAuthError
+from .command_services import async_run_with_token_refresh
+from .const import DOMAIN
 from .coordinator import IndraDataUpdateCoordinator
 from .data import IndraConfigEntry
 from .entity import IndraEntity
-
-_LOGGER = logging.getLogger(__name__)
 
 # Each switch sends a command to the charger; send them one at a time.
 PARALLEL_UPDATES = 1
@@ -70,16 +72,41 @@ class IndraCommandSwitch(IndraEntity, SwitchEntity):
         await self._send(False, self._turn_off_command)
 
     async def _send(self, state: bool, command: str) -> None:
-        """Show ``state`` at once, and revert it if ``command`` fails."""
+        """Show ``state`` at once; revert it and raise if ``command`` fails."""
         self._optimistic_state = state
         self.async_write_ha_state()
-        success = await self.hass.async_add_executor_job(
-            getattr(self.coordinator.api, command), self._device_uid
-        )
-        if not success:
+        try:
+            await self._async_command(command)
+        except HomeAssistantError:
             self._optimistic_state = None
             self.async_write_ha_state()
-            _LOGGER.error("Indra command %s failed", command)
+            raise
+
+    async def _async_command(self, command: str) -> None:
+        """Send ``command``, turning each way it can fail into an action error.
+
+        An expired login Indra will not renew starts the reauth flow, as a
+        failed poll would.
+        """
+        entry = self.coordinator.config_entry
+        job = partial(getattr(self.coordinator.api, command), self._device_uid)
+        try:
+            accepted = await async_run_with_token_refresh(self.hass, entry, job)
+        except IndraAuthError as err:
+            entry.async_start_reauth(self.hass)
+            raise self._command_error("switch_command_auth_failed") from err
+        except IndraApiError as err:
+            raise self._command_error("switch_command_api_error") from err
+        if not accepted:
+            raise self._command_error("switch_command_refused")
+
+    def _command_error(self, key: str) -> HomeAssistantError:
+        """An action error naming this switch, with its message from strings.json."""
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key=key,
+            translation_placeholders={"switch": str(self.name)},
+        )
 
     def _handle_coordinator_update(self) -> None:
         """Drop the optimistic state once real data arrives."""

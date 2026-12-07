@@ -22,7 +22,7 @@ ENGLISH = json.loads((PACKAGE / "translations" / "en.json").read_text())
 SERVICES = yaml.safe_load((PACKAGE / "services.yaml").read_text())
 
 # Keys passed to an exception (or an entity description) as a literal.
-RAISED_KEY = re.compile(r'(?:translation_key=|_validation_error\()"([a-z_]+)"')
+RAISED_KEY = re.compile(r'(?:translation_key=|_validation_error\(|_command_error\()"([a-z_]+)"')
 
 
 def _raised_keys() -> set[str]:
@@ -39,7 +39,11 @@ def test_the_english_translation_matches_strings_json() -> None:
 
 def test_the_key_scan_finds_keys_the_code_raises() -> None:
     """Control: the scan below could find a key, so an empty miss list means something."""
-    assert {"no_charging_session", "end_date_before_start_date"} <= _raised_keys()
+    assert {
+        "no_charging_session",
+        "end_date_before_start_date",
+        "switch_command_refused",
+    } <= _raised_keys()
 
 
 def test_every_raised_translation_key_has_a_message() -> None:

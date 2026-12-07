@@ -163,7 +163,7 @@ async def _async_call_api(
     client refused to put in a URL.
     """
     try:
-        return await _async_run_with_token_refresh(hass, entry, job)
+        return await async_run_with_token_refresh(hass, entry, job)
     except IndraAuthError as err:
         entry.async_start_reauth(hass)
         raise HomeAssistantError(
@@ -175,7 +175,7 @@ async def _async_call_api(
         ) from err
 
 
-async def _async_run_with_token_refresh(
+async def async_run_with_token_refresh(
     hass: HomeAssistant, entry: IndraConfigEntry, job: Callable[[], Any]
 ) -> Any:
     """Run ``job``; if Indra rejects the token, renew it once and run it again.

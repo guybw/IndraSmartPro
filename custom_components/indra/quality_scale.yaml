@@ -57,8 +57,8 @@ rules:
 
   # Silver
   action-exceptions:
-    status: todo
-    comment: Every action raises ServiceValidationError for bad input and HomeAssistantError for API failures; a failed switch command still reverts the state and logs an error instead of raising.
+    status: done
+    comment: Every action raises ServiceValidationError for bad input and HomeAssistantError for API failures; a switch whose command fails reverts its state and raises HomeAssistantError, starting reauth if the login has expired.
   config-entry-unloading:
     status: done
     comment: async_unload_entry unloads all platforms; runtime data goes with the entry.

@@ -272,6 +272,15 @@
     },
     "charging_command_auth_failed": {
       "message": "The Indra login has expired. Log in again, then retry."
+    },
+    "switch_command_refused": {
+      "message": "Indra did not carry out the {switch} command. Try again later."
+    },
+    "switch_command_api_error": {
+      "message": "Could not reach Indra to send the {switch} command."
+    },
+    "switch_command_auth_failed": {
+      "message": "The Indra login has expired. Log in again, then retry."
     }
   }
 }

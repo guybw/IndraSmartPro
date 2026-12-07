@@ -2,6 +2,14 @@
 
 Decisions that must not be unknowingly regressed. Newest first.
 
+## 2026-12-07: switch commands raise instead of logging
+
+**A failed boost, lock or solar command now fails the action.** The switch still shows the
+requested state at once and reverts it, but then raises `HomeAssistantError` with a
+translation key, so an automation or the UI sees the failure instead of a log line. A 401
+from a switch command now raises `IndraAuthError` (as session commands already did); the
+switch renews the token once and resends, and starts reauth only if Indra will not renew it.
+
 ## 2026-12-07: the deploy script is tested against a fake ssh, never a host
 
 `scripts/deploy_to_ha.sh` sends its remote half as `sh -c '<script>'`, so it does not
