@@ -2,6 +2,24 @@
 
 Decisions that must not be unknowingly regressed. Newest first.
 
+## 2026-12-07: reconfigure logs in again for the same account only
+
+Decided by Anthony on 2026-12-07 ("1 reconfigure step is best"), in place of a repair issue.
+
+**Reconfigure is a reauth the user starts.** It sends a new magic link, reuses the verify
+step, and replaces the token and mobile key. That covers a login the user wants to replace
+while it still works (for example, after logging out of the Indra app), which reauth cannot
+reach because it only starts when a refresh is refused.
+
+**The email must be the entry's own.** The entry's unique id is the email, so a different
+email is a different account: it aborts with `wrong_account` before any link is sent, and
+the user adds the account as a new entry. Letting reconfigure move an entry to another
+account would keep entity ids and statistics that describe a different charger.
+
+**No repair issue for an expired login.** Reauth already puts a prompt in Devices &
+Services, and the Connected sensor shows the outage; a repair issue would say the same
+thing a third time. `repair-issues` stays exempt.
+
 ## 2026-12-07: the integration is type checked strictly
 
 **`python -m mypy` (config in `mypy.ini`) must pass with no ignores.** It checks

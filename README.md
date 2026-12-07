@@ -100,6 +100,8 @@ The integration uses Indra's magic link authentication (passwordless). Your JWT 
 
 If the token can't be refreshed (for example, Home Assistant was offline for longer than the 30 days a token lasts), Home Assistant asks you to log in again under **Settings** → **Devices & Services**. Follow the prompt to get a new magic link for the same email; your entities and history are kept.
 
+To log in again before that happens (for example, after logging out of the Indra app), open the Indra entry in **Settings** → **Devices & Services**, choose **Reconfigure**, and follow the same magic link steps. It only accepts the entry's own email; to use another Indra account, add the integration again.
+
 ### Options
 After setup, you can configure:
 - **Update interval** - How often to poll for updates (30-300 seconds, default 60)

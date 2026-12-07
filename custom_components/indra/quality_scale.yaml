@@ -143,8 +143,8 @@ rules:
     status: done
     comment: icons.json sets every icon, with state icons for the cable state, connectivity, cable, charging, boost and lock entities; no entity sets an icon in Python.
   reconfiguration-flow:
-    status: exempt
-    comment: The only setting is the account email; reauth covers logging in again, and a different email is a different account.
+    status: done
+    comment: Reconfigure sends a new magic link to the entry's own email and replaces the saved login; a different email aborts with wrong_account (tests/test_config_flow.py).
   repair-issues:
     status: exempt
     comment: The only failure a user can fix, an expired login, is handled by the reauth flow.
