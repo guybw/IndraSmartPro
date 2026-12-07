@@ -8,6 +8,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -31,6 +32,11 @@ STORAGE_VERSION = 1
 # What a garbled response raises while being read: a body that is not JSON
 # (requests' JSONDecodeError is a ValueError) or JSON of an unexpected shape.
 MALFORMED_RESPONSE_ERRORS = (ValueError, TypeError, AttributeError, KeyError)
+
+
+def charger_uids(device: dr.DeviceEntry) -> set[str]:
+    """The Indra device uids a device registry entry stands for."""
+    return {uid for domain, uid in device.identifiers if domain == DOMAIN}
 
 
 class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -184,7 +190,23 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Only write to disk when baselines or cable states change
         if baselines_changed:
             await self._save_baselines()
+        self._remove_stale_devices(set(data["devices"]))
         return data
+
+    def _remove_stale_devices(self, current_uids: set[str]) -> None:
+        """Remove the devices of chargers Indra no longer lists on the account.
+
+        An empty list removes nothing: setup requires a charger, so it is
+        likelier a glitch than every charger gone, and removing the devices
+        would delete their entities until the next reload.
+        """
+        if not current_uids:
+            return
+        registry = dr.async_get(self.hass)
+        entry_id = self._entry.entry_id
+        for device in dr.async_entries_for_config_entry(registry, entry_id):
+            if not charger_uids(device) & current_uids:
+                registry.async_update_device(device.id, remove_config_entry_id=entry_id)
 
     async def _fetch_device(self, device: dict[str, Any]) -> dict[str, Any]:
         """Fetch one charger's properties, telemetry, session and schedules."""

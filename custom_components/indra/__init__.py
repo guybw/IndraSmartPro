@@ -5,13 +5,13 @@ import logging
 from homeassistant.const import CONF_EMAIL, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
 from .api import IndraApi, IndraApiError
 from .const import CONF_JWT_TOKEN, CONF_MOBILE_KEY, DOMAIN
-from .coordinator import IndraDataUpdateCoordinator
+from .coordinator import IndraDataUpdateCoordinator, charger_uids
 from .data import IndraConfigEntry, IndraRuntimeData
 from .history_coordinator import IndraHistoryCoordinator
 from .services import async_setup_services
@@ -111,6 +111,14 @@ async def async_options_updated(hass: HomeAssistant, entry: IndraConfigEntry) ->
     """Handle options update."""
     entry.runtime_data.coordinator.update_interval_from_options()
     _LOGGER.info("Updated scan interval from options")
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: IndraConfigEntry, device: dr.DeviceEntry
+) -> bool:
+    """Allow removing a charger's device only once Indra no longer lists it."""
+    current_uids = set(entry.runtime_data.coordinator.data.get("devices", {}))
+    return not charger_uids(device) & current_uids
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: IndraConfigEntry) -> bool:

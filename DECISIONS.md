@@ -2,6 +2,22 @@
 
 Decisions that must not be unknowingly regressed. Newest first.
 
+## 2026-12-07: stale chargers, translation keys and opt-in sensors
+
+**A poll that returns no chargers removes no devices.** Each poll removes the device of
+any charger `/api/devices` no longer lists, but an empty list is ignored: setup requires
+a charger, so an empty list is likelier an Indra glitch, and entities are created only at
+setup, so removing the devices would lose every entity until a reload. A user can remove
+such a device by hand (`async_remove_config_entry_device` allows it for any charger the
+last poll did not return).
+
+**An entity's translation key is its unique-id key** (`entity.py`). Its name comes from
+`strings.json` and its icon from `icons.json` by that key. Renaming a key changes the
+unique id too, which orphans the existing entity, so treat keys as fixed.
+
+**Grid frequency and charger temperature are disabled by default.** The default applies
+only to entities with no registry entry, so installs from before 1.2.0 keep them enabled.
+
 ## 2026-12-07: switch commands raise instead of logging
 
 **A failed boost, lock or solar command now fails the action.** The switch still shows the

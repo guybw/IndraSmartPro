@@ -149,8 +149,8 @@ rules:
     status: exempt
     comment: The only failure a user can fix, an expired login, is handled by the reauth flow.
   stale-devices:
-    status: todo
-    comment: A charger removed from the account keeps its device until removed by hand.
+    status: done
+    comment: Each poll removes the device of any charger /api/devices no longer lists (an empty list removes nothing), and async_remove_config_entry_device lets a user remove such a device by hand but not a current one (tests/test_stale_devices.py).
 
   # Platinum
   async-dependency:
