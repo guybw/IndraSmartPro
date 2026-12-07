@@ -104,8 +104,10 @@ remote_command() {
     printf "%s\n" "sh -c $(single_quote "$REMOTE_SCRIPT") indra-deploy $1"
 }
 
+# Untracked files are ignored: git archive ships HEAD only, so they never reach
+# the host, and refusing on them would block a deploy without protecting it.
 refuse_dirty_tree() {
-    if [ -n "$(git -C "$1" status --porcelain)" ]; then
+    if [ -n "$(git -C "$1" status --porcelain --untracked-files=no)" ]; then
         echo "The working tree has uncommitted changes; commit or discard them first." >&2
         exit 1
     fi

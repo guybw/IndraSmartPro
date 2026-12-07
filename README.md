@@ -78,7 +78,7 @@ scripts/deploy_to_ha.sh --rollback root@homeassistant.local 22222
 
 Both the host and the SSH add-on's port are required. A deploy:
 
-1. refuses to run if the working tree has uncommitted changes, because it ships `HEAD`, not your files;
+1. refuses to run if tracked files have uncommitted changes, because it ships `HEAD`, not your files (untracked files are ignored, since they are never shipped);
 2. copies the installed `/config/custom_components/indra` to `/config/indra-backup-<version>-<UTC time>`;
 3. unpacks `git archive HEAD custom_components/indra` into a staging folder and stops if it has no `manifest.json`;
 4. swaps it in and runs `ha core check`, putting the backup back if the check fails;

@@ -197,6 +197,17 @@ def test_deploy_refuses_a_tree_with_uncommitted_changes(repo, config, fakes) -> 
     )
 
 
+def test_deploy_ignores_untracked_files_it_would_never_upload(
+    repo, config, fakes
+) -> None:
+    """git archive ships HEAD only, so an untracked file cannot reach the host."""
+    (repo / "notes.txt").write_text("scratch\n")
+
+    result = _run(repo, config, fakes, HOST, PORT)
+
+    assert (result.returncode, _installed(config)) == (0, "# new\n")
+
+
 def test_rollback_restores_the_newest_backup_and_restarts(repo, config, fakes) -> None:
     for stamp, content in (("20261201T090000Z", "# older\n"), ("20261205T090000Z", "# newer\n")):
         backup = config / f"indra-backup-{INSTALLED_VERSION}-{stamp}"

@@ -10,7 +10,8 @@ depend on the add-on's login shell (bash or zsh). The remote half reads
 it is always `/config`. It exists so `tests/test_deploy_script.py` can run the remote
 half locally, through a fake `ssh` and `ha` first on `PATH`, against a temporary
 directory. Only a deploy refuses a dirty tree: rollback uploads nothing, and blocking it
-on an unrelated edit would get in the way when it is needed most. The script has not
+on an unrelated edit would get in the way when it is needed most. Untracked files do
+not count as dirty: `git archive HEAD` never ships them. The script has not
 yet been run against the live host.
 
 ## 2026-12-07: setup does not wait for the history; per-charger calls run together
