@@ -122,12 +122,13 @@ All data comes from Indra's cloud, not from the charger on your network. Home As
 Deleting the integration removes its devices and entities. These stay behind:
 
 - **`.storage/indra_sessions`**: the cached charging history (finished sessions, so they are not downloaded again).
+- **`.storage/indra_daily_reports`**: the cached daily energy reports the statistics import scales to.
 - **`.storage/indra_session_baselines`**: the energy reading at plug-in, used for **Current Session Energy**.
 - **Imported statistics** (`indra:charging_energy_<charger id>`), and their place in the Energy dashboard.
 
 They do no harm and are reused if you set the integration up again. To get rid of them:
 
-- Stop Home Assistant, delete the two files from `config/.storage/`, then start it again.
+- Stop Home Assistant, delete the three files from `config/.storage/`, then start it again.
 - Remove the statistic from **Settings** → **Dashboards** → **Energy** if you added it there. Then open **Developer Tools** → **Statistics**, search for `indra:charging_energy`, and delete it if Home Assistant offers a fix for it. If it does not, the recorder's `recorder/clear_statistics` WebSocket command removes a statistic by id.
 
 ## Use cases
