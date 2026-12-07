@@ -37,11 +37,12 @@ from homeassistant.components.recorder.models import (
     StatisticMeanType,
     StatisticMetaData,
 )
+from homeassistant.helpers.recorder import get_instance
 from homeassistant.components.recorder.statistics import (
+    StatisticsRow,
     async_add_external_statistics,
     statistics_during_period,
 )
-from homeassistant.components.recorder.util import get_instance
 from homeassistant.const import UnitOfEnergy
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -122,11 +123,12 @@ def _sample_power(sample: Any) -> tuple[datetime, float] | None:
     if not isinstance(sample, Mapping):
         return None
     power = sample.get("powerKw")
-    if isinstance(power, bool):
+    # bool is an int subclass, but True is never a power reading.
+    if isinstance(power, bool) or not isinstance(power, int | float | str):
         return None
     try:
         power_kw = float(power)
-    except (TypeError, ValueError):
+    except ValueError:
         return None
     time = sample.get("time")
     parsed = dt_util.parse_datetime(time) if isinstance(time, str) else None
@@ -183,7 +185,7 @@ def _window_start(start_date: date) -> datetime:
 
 async def _async_hourly_sums(
     hass: HomeAssistant, statistic_id: str, start: datetime, end: datetime | None
-) -> list[dict[str, Any]]:
+) -> list[StatisticsRow]:
     """Stored hourly rows (start and sum) from ``start`` up to ``end``."""
     result = await get_instance(hass).async_add_executor_job(
         statistics_during_period,

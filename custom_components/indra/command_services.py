@@ -149,7 +149,8 @@ async def _async_active_session_uid(api: IndraApi, device_uid: str) -> str | Non
     wanted = device_uid.lower()
     for session in await api.get_active_transactions():
         if str(session.get("deviceUid") or "").lower() == wanted and session.get("id"):
-            return session["id"]
+            session_uid: str = session["id"]
+            return session_uid
     return None
 
 

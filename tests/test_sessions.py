@@ -424,6 +424,18 @@ async def test_an_index_entry_that_is_not_an_object_is_refused(london) -> None:
         await _history(london, api).async_get_sessions(date(2026, 2, 1), date(2026, 2, 7))
 
 
+@pytest.mark.parametrize("entry_id", [None, 7], ids=["no-id", "numeric-id"])
+async def test_an_index_entry_without_a_text_id_is_refused(london, entry_id) -> None:
+    api = _client()
+    api.get_transaction_index.return_value = [
+        {"id": entry_id, "localStartDate": "2026-02-03T20:00:00"}
+    ]
+
+    with pytest.raises(ValueError, match="^index entry has no id$"):
+        await _history(london, api).async_get_sessions(date(2026, 2, 1), date(2026, 2, 7))
+    api.get_transaction.assert_not_called()
+
+
 @pytest.mark.parametrize("listed", [None, "garbage"], ids=["no-date", "unreadable-date"])
 async def test_an_index_entry_without_a_readable_date_is_still_fetched(london, listed) -> None:
     record = _record(_uid(1), "2026-02-03T20:00:00Z", "2026-02-04T06:00:00Z")

@@ -49,4 +49,7 @@ class IndraEntity(CoordinatorEntity[IndraDataUpdateCoordinator]):
     @property
     def device_data(self) -> dict[str, Any]:
         """This charger's slice of the latest coordinator data."""
-        return self.coordinator.data.get("devices", {}).get(self._device_uid, {})
+        device_data: dict[str, Any] = self.coordinator.data.get("devices", {}).get(
+            self._device_uid, {}
+        )
+        return device_data

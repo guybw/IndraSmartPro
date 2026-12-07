@@ -224,7 +224,8 @@ class IndraApi:
         """Get list of devices."""
         response = await self._request("GET", f"{API_URL}/api/devices", "devices")
         if response.status_code == 200:
-            return response.json()
+            devices: list[dict[str, Any]] = response.json()
+            return devices
         elif response.status_code == 401:
             raise IndraAuthError("Authentication failed")
         raise IndraApiError(f"Failed to get devices: {response.status_code}")
@@ -233,7 +234,8 @@ class IndraApi:
         """Get device properties/status."""
         response = await self._request("GET", f"{API_URL}/api/command/properties/{device_uid}", "device_properties")
         if response.status_code == 200:
-            return response.json()
+            properties: dict[str, Any] = response.json()
+            return properties
         elif response.status_code == 401:
             raise IndraAuthError("Authentication failed")
         return {}
@@ -244,7 +246,8 @@ class IndraApi:
             "GET", f"{API_URL}/api/v1/installations/{location_uid}/telemetry/latest", "telemetry"
         )
         if response.status_code == 200:
-            return response.json()
+            telemetry: dict[str, Any] = response.json()
+            return telemetry
         return {}
 
     async def start_boost(self, device_uid: str) -> bool:
@@ -267,7 +270,8 @@ class IndraApi:
         """Get solar status."""
         response = await self._request("GET", f"{API_URL}/api/devices/{device_uid}/solar", "solar_status")
         if response.status_code == 200:
-            return response.json()
+            solar: dict[str, Any] = response.json()
+            return solar
         return {}
 
     async def lock_charger(self, device_uid: str) -> bool:
@@ -330,8 +334,12 @@ class IndraApi:
             if limit is not None:
                 raise ValueError(f"Interrupt mode {mode!r} takes no limit")
             return None
-        is_number = isinstance(limit, (int, float)) and not isinstance(limit, bool)
-        if not is_number or not math.isfinite(limit) or limit <= 0:
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, (int, float))
+            or not math.isfinite(limit)
+            or limit <= 0
+        ):
             raise ValueError(f"Interrupt mode {mode!r} needs a positive limit in amps")
         return {"limitAmps": float(limit)}
 
@@ -355,7 +363,8 @@ class IndraApi:
         """Get charging schedules."""
         response = await self._request("GET", f"{API_URL}/api/schedules", "schedules")
         if response.status_code == 200:
-            return response.json()
+            schedules: list[dict[str, Any]] = response.json()
+            return schedules
         return []
 
     async def get_device_telemetry(self, device_uid: str) -> dict[str, Any]:
@@ -364,14 +373,15 @@ class IndraApi:
             "GET", f"{API_URL}/api/telemetry/devices/{device_uid}/latest", "device_telemetry"
         )
         if response.status_code == 200:
-            return response.json()
+            device_telemetry: dict[str, Any] = response.json()
+            return device_telemetry
         return {}
 
     async def get_current_transaction(self, device_uid: str) -> dict[str, Any] | None:
         """Get the current/most recent charging transaction."""
         response = await self._request("GET", f"{API_URL}/api/reports/transactions/latest", "transactions")
         if response.status_code == 200:
-            transactions = response.json()
+            transactions: list[dict[str, Any]] = response.json()
             # Find transaction for this device that's still active (no end time or recent)
             for txn in transactions:
                 if txn.get("deviceUId") == device_uid:

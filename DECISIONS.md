@@ -2,6 +2,28 @@
 
 Decisions that must not be unknowingly regressed. Newest first.
 
+## 2026-12-07: the integration is type checked strictly
+
+**`python -m mypy` (config in `mypy.ini`) must pass with no ignores.** It checks
+`custom_components/indra` with `strict = true` plus `warn_unreachable` and the error
+codes Home Assistant core enables for its strict-typing modules, and runs in CI after the
+tests. mypy is pinned in `requirements_test.txt`.
+
+- **JSON is `Any`, and is given a type where it is read**: an annotated local
+  (`devices: list[dict[str, Any]] = response.json()`) states the shape each endpoint
+  returns. This documents what the code assumes; it checks nothing at runtime. The
+  coordinator's `MALFORMED_RESPONSE_ERRORS` is still what turns a wrong shape into a
+  failed poll.
+- Two behaviours changed to make the types true, each with a test: a charger listed
+  without a `deviceUID` now fails the poll (KeyError, a malformed response) instead of
+  making requests for `/None`; and a session index entry whose `id` is not text is
+  refused (`index entry has no id`) instead of failing later on the UUID check.
+- `MonthDescription.last_reset` was renamed `month_start`: it shadowed
+  `SensorEntityDescription.last_reset` (a datetime) with a callable. The sensor's own
+  `last_reset` property was already overriding it, so nothing visible changed.
+- The coordinator now passes `config_entry=entry` to `DataUpdateCoordinator` and
+  declares it as `IndraConfigEntry`, instead of keeping its own `_entry`.
+
 ## 2026-12-07: the API client is async, on Home Assistant's shared web session
 
 **`IndraApi` takes an `aiohttp.ClientSession` and every network method is a coroutine.**

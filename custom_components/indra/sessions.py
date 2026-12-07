@@ -42,25 +42,25 @@ def _require(condition: bool, message: str) -> None:
 
 
 def _as_mapping(value: Any, what: str) -> dict[str, Any]:
-    _require(isinstance(value, dict), f"{what} is not an object")
+    if not isinstance(value, dict):
+        raise ValueError(f"{what} is not an object")
     return value
 
 
 def _as_number(value: Any, what: str) -> float:
     # bool is an int subclass, but True is never a meaningful energy figure.
-    _require(
-        isinstance(value, int | float) and not isinstance(value, bool),
-        f"{what} is not a number",
-    )
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"{what} is not a number")
     return value
 
 
 def _as_time(value: Any, what: str) -> datetime:
     """Parse an API timestamp into an aware UTC datetime."""
-    _require(isinstance(value, str), f"{what} is not a timestamp")
-    parsed = dt_util.parse_datetime(value)
-    _require(parsed is not None, f"{what} is not a timestamp")
-    _require(parsed.tzinfo is not None, f"{what} has no time zone")
+    parsed = dt_util.parse_datetime(value) if isinstance(value, str) else None
+    if parsed is None:
+        raise ValueError(f"{what} is not a timestamp")
+    if parsed.tzinfo is None:
+        raise ValueError(f"{what} has no time zone")
     return parsed.astimezone(UTC)
 
 
@@ -218,12 +218,15 @@ def _index_date(entry: dict[str, Any]) -> date | None:
 class SessionHistory:
     """Finds charging sessions by date, caching the ones that are finished."""
 
-    def __init__(self, hass: HomeAssistant, api: IndraApi, store: Store) -> None:
+    def __init__(
+        self, hass: HomeAssistant, api: IndraApi, store: Store[dict[str, Any]]
+    ) -> None:
         """Use ``api`` to fetch sessions and ``store`` to keep finished ones."""
         self._hass = hass
         self._api = api
         self._store = store
-        self._cache: dict[str, ChargingSession] | None = None
+        self._cache: dict[str, ChargingSession] = {}
+        self._is_cache_loaded = False
         # The API records behind the cache. Storing these rather than our
         # own form keeps one parser, and keeps fields we do not read yet.
         self._records: dict[str, dict[str, Any]] = {}
@@ -255,9 +258,12 @@ class SessionHistory:
             index = await self._api.get_transaction_index(year, month)
             for entry in index:
                 entry = _as_mapping(entry, "index entry")
+                session_id = entry.get("id")
+                if not isinstance(session_id, str):
+                    raise ValueError("index entry has no id")
                 listed = _index_date(entry)
                 if listed is None or first <= listed <= last:
-                    ids[entry.get("id")] = None
+                    ids[session_id] = None
         return list(ids)
 
     async def _async_fetch(self, session_id: str) -> ChargingSession | None:
@@ -274,9 +280,9 @@ class SessionHistory:
 
     async def _async_load_cache(self) -> dict[str, ChargingSession]:
         """Read cached sessions once; an unreadable entry is dropped and refetched."""
-        if self._cache is None:
+        if not self._is_cache_loaded:
             stored = await self._store.async_load() or {}
-            self._cache = {}
+            self._is_cache_loaded = True
             for session_id, raw in stored.get("sessions", {}).items():
                 try:
                     self._cache[session_id] = ChargingSession.from_api(raw)

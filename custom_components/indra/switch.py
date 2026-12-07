@@ -123,7 +123,7 @@ class IndraBoostSwitch(IndraCommandSwitch):
 
     def _reported_state(self) -> bool:
         props = self.device_data.get("properties", {})
-        return props.get("boost", {}).get("settingValue", "False") == "True"
+        return bool(props.get("boost", {}).get("settingValue", "False") == "True")
 
 
 class IndraLockSwitch(IndraCommandSwitch):
@@ -135,7 +135,7 @@ class IndraLockSwitch(IndraCommandSwitch):
 
     def _reported_state(self) -> bool:
         props = self.device_data.get("properties", {})
-        return props.get("deviceLocked", {}).get("settingValue", "False") == "True"
+        return bool(props.get("deviceLocked", {}).get("settingValue", "False") == "True")
 
 
 class IndraSolarSwitch(IndraCommandSwitch):
@@ -148,7 +148,8 @@ class IndraSolarSwitch(IndraCommandSwitch):
     def _reported_state(self) -> bool | None:
         solar = self.device_data.get("solar", {})
         if solar:
-            return solar.get("enabled", False)
+            enabled: bool = solar.get("enabled", False)
+            return enabled
         return None
 
     @property

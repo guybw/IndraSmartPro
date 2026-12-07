@@ -68,7 +68,7 @@ async def async_setup_entry(
     coordinator = entry.runtime_data.coordinator
     history_coordinator = entry.runtime_data.history_coordinator
 
-    entities = []
+    entities: list[SensorEntity] = []
     for device_uid, device_data in coordinator.data.get("devices", {}).items():
         entities.extend(
             IndraStatusSensor(coordinator, device_uid, description)
@@ -151,7 +151,8 @@ class IndraStatusSensor(IndraEntity, SensorEntity):
 
         api_key = key_map.get(self.entity_description.key)
         if api_key and api_key in props:
-            return props[api_key].get("settingValue")
+            value: str | None = props[api_key].get("settingValue")
+            return value
 
         return None
 
@@ -170,7 +171,7 @@ class IndraPowerSensor(_FixedKeySensor):
         telemetry = self.device_data.get("device_telemetry", {})
         data = telemetry.get("data", {})
 
-        power_w = data.get("powerToEv")
+        power_w: float | None = data.get("powerToEv")
         if power_w is not None:
             return round(power_w / 1000, 2)  # Convert W to kW
         return 0.0
@@ -190,7 +191,7 @@ class IndraCurrentSensor(_FixedKeySensor):
         telemetry = self.device_data.get("device_telemetry", {})
         data = telemetry.get("data", {})
 
-        current = data.get("current")
+        current: float | None = data.get("current")
         if current is not None:
             return round(current, 1)
         return 0.0
@@ -210,7 +211,7 @@ class IndraVoltageSensor(_FixedKeySensor):
         telemetry = self.device_data.get("device_telemetry", {})
         data = telemetry.get("data", {})
 
-        voltage = data.get("voltage")
+        voltage: float | None = data.get("voltage")
         if voltage is not None:
             return round(voltage, 1)
         return None
@@ -232,7 +233,7 @@ class IndraTemperatureSensor(_FixedKeySensor):
         telemetry = self.device_data.get("device_telemetry", {})
         data = telemetry.get("data", {})
 
-        temp = data.get("temp")
+        temp: float | None = data.get("temp")
         if temp is not None:
             return round(temp, 1)
         return None
@@ -249,9 +250,9 @@ class IndraCurrentSessionEnergySensor(_FixedKeySensor):
     @property
     def native_value(self) -> float | None:
         """Return the current session energy in kWh."""
-        baseline = self.device_data.get("session_energy_baseline")
+        baseline: float | None = self.device_data.get("session_energy_baseline")
         telemetry = self.device_data.get("device_telemetry", {})
-        current_energy_wh = telemetry.get("data", {}).get("activeEnergyToEv")
+        current_energy_wh: float | None = telemetry.get("data", {}).get("activeEnergyToEv")
 
         if baseline is not None and current_energy_wh is not None:
             delta = (current_energy_wh - baseline) / 1000
@@ -274,7 +275,7 @@ class IndraSessionEnergySensor(_FixedKeySensor):
 
         if txn:
             totals = txn.get("totals", {})
-            energy = totals.get("energyImportedKwh")
+            energy: float | None = totals.get("energyImportedKwh")
             if energy is not None:
                 return round(energy, 2)
         return 0.0
@@ -309,7 +310,7 @@ class IndraTotalEnergySensor(_FixedKeySensor):
         data = telemetry.get("data", {})
 
         # activeEnergyToEv is in Wh
-        energy_wh = data.get("activeEnergyToEv")
+        energy_wh: float | None = data.get("activeEnergyToEv")
         if energy_wh is not None:
             return round(energy_wh / 1000, 2)  # Convert Wh to kWh
         return None
@@ -329,7 +330,7 @@ class IndraCtClampSensor(_FixedKeySensor):
         telemetry = self.device_data.get("device_telemetry", {})
         data = telemetry.get("data", {})
 
-        ct_power_w = data.get("ctClamp")
+        ct_power_w: float | None = data.get("ctClamp")
         if ct_power_w is not None:
             return round(ct_power_w / 1000, 2)  # Convert W to kW
         return None
@@ -352,7 +353,7 @@ class IndraFrequencySensor(_FixedKeySensor):
         telemetry = self.device_data.get("device_telemetry", {})
         data = telemetry.get("data", {})
 
-        freq = data.get("freq")
+        freq: float | None = data.get("freq")
         if freq is not None:
             return round(freq, 2)
         return None
@@ -422,7 +423,7 @@ FIXED_SENSORS: tuple[type[_FixedKeySensor], ...] = (
 class MonthDescription(SensorEntityDescription):
     """A sensor about one calendar month, and when that month began."""
 
-    last_reset: Callable[[MonthlyHistory], datetime] | None = None
+    month_start: Callable[[MonthlyHistory], datetime] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -455,7 +456,7 @@ _MONTHLY_ENERGY: dict[str, Any] = {
 # the drop on the 1st as a new cycle rather than a meter fault.
 _RESETS_MONTHLY: dict[str, Any] = {
     "state_class": SensorStateClass.TOTAL,
-    "last_reset": _start_of_this_month,
+    "month_start": _start_of_this_month,
 }
 
 MONTHLY_ENERGY_DESCRIPTIONS: tuple[MonthlyEnergyDescription, ...] = (
@@ -522,9 +523,9 @@ class IndraMonthSensor(CoordinatorEntity[IndraHistoryCoordinator], SensorEntity)
     @property
     def last_reset(self) -> datetime | None:
         """When the month being summed began, for the TOTAL sensor."""
-        if self.entity_description.last_reset is None:
+        if self.entity_description.month_start is None:
             return None
-        return self.entity_description.last_reset(self.coordinator.data)
+        return self.entity_description.month_start(self.coordinator.data)
 
 
 class IndraMonthlyReportSensor(IndraMonthSensor):

@@ -100,37 +100,37 @@ class IndraBinarySensor(IndraEntity, BinarySensorEntity):
         if key == "connected":
             # Inverse of disconnected
             disconnected = props.get("disconnected", {}).get("settingValue", "False")
-            return disconnected != "True"
+            return bool(disconnected != "True")
 
         elif key == "charging":
             # Check if actively charging from telemetry
             state = telemetry.get("state", "")
-            return state == "charging"
+            return bool(state == "charging")
 
         elif key == "cable_connected":
             # Any state other than a known-unplugged one means the cable is
             # in (see CABLE_STATES_UNPLUGGED for why this is a denylist).
             cable_state = props.get("cableState", {}).get("settingValue") or ""
-            return cable_state not in CABLE_STATES_UNPLUGGED
+            return bool(cable_state not in CABLE_STATES_UNPLUGGED)
 
         elif key == "supply_issue":
-            return props.get("chargeInterruptedSupplyIssue", {}).get("settingValue") == "True"
+            return bool(props.get("chargeInterruptedSupplyIssue", {}).get("settingValue") == "True")
 
         elif key == "charge_interrupted":
             supply = props.get("chargeInterruptedSupplyIssue", {}).get("settingValue") == "True"
             unknown = props.get("chargeInterruptedUnknown", {}).get("settingValue") == "True"
-            return supply or unknown
+            return bool(supply or unknown)
 
         elif key == "device_fault":
             temp_fault = props.get("deviceInoperableTemporary", {}).get("settingValue") == "True"
             diag_fault = props.get("deviceInoperableDiagnosed", {}).get("settingValue") == "True"
             not_auth = props.get("deviceNotAuthorised", {}).get("settingValue") == "True"
-            return temp_fault or diag_fault or not_auth
+            return bool(temp_fault or diag_fault or not_auth)
 
         elif key == "low_current":
             operable = props.get("lowCurrentOperable", {}).get("settingValue") == "True"
             inoperable = props.get("lowCurrentInoperable", {}).get("settingValue") == "True"
             not_accepting = props.get("notAcceptingCurrent", {}).get("settingValue") == "True"
-            return operable or inoperable or not_accepting
+            return bool(operable or inoperable or not_accepting)
 
         return None

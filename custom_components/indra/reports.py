@@ -76,7 +76,9 @@ def _cached_value(value: Any) -> bool:
 class EnergyReports:
     """Reads report energy, caching days that are final."""
 
-    def __init__(self, hass: HomeAssistant, api: IndraApi, store: Store) -> None:
+    def __init__(
+        self, hass: HomeAssistant, api: IndraApi, store: Store[dict[str, Any]]
+    ) -> None:
         """Use ``api`` to fetch reports and ``store`` to keep final days."""
         self._hass = hass
         self._api = api

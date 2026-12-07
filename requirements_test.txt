@@ -1,2 +1,3 @@
 pytest-homeassistant-custom-component==0.13.356
 pytest-timeout
+mypy==2.4.1

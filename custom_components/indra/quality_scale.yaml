@@ -160,5 +160,5 @@ rules:
     status: done
     comment: IndraApi is given Home Assistant's shared session (async_get_clientsession) by setup and the config flow; actions reuse the entry's client.
   strict-typing:
-    status: todo
-    comment: No py.typed and no strict type checking; config_flow.py has untyped parameters.
+    status: done
+    comment: mypy.ini checks custom_components/indra with strict = true plus Home Assistant core's extra strict-typing checks, in CI (.github/workflows/tests.yml). The integration has no third-party dependency that would need py.typed.

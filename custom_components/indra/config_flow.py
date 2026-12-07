@@ -8,6 +8,7 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant import config_entries
+from homeassistant.config_entries import ConfigEntry, ConfigFlowResult
 from homeassistant.const import CONF_EMAIL
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -40,16 +41,20 @@ class IndraConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    # Set by _request_magic_link, which every path to the verify step runs.
+    _api: IndraApi
+
     def __init__(self) -> None:
         """Initialize the config flow."""
         self._email: str = ""
         self._mobile_key: str = ""
         self._hash: str = ""
-        self._api: IndraApi | None = None
 
-    async def async_step_user(self, user_input=None):
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Handle the initial step - email entry."""
-        errors = {}
+        errors: dict[str, str] = {}
 
         if user_input is not None:
             self._email = user_input[CONF_EMAIL]
@@ -68,14 +73,18 @@ class IndraConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def async_step_reauth(self, entry_data: Mapping[str, Any]):
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
         """Start reauth when the stored token has lapsed and can't be refreshed."""
         self._email = entry_data[CONF_EMAIL]
         return await self.async_step_reauth_confirm()
 
-    async def async_step_reauth_confirm(self, user_input=None):
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Confirm, then send a new magic link to the account's email."""
-        errors = {}
+        errors: dict[str, str] = {}
 
         if user_input is not None:
             errors = await self._request_magic_link()
@@ -107,9 +116,11 @@ class IndraConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return {"base": "unknown"}
         return {}
 
-    async def async_step_verify(self, user_input=None):
+    async def async_step_verify(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Wait for the magic link to be clicked, then save the login."""
-        errors = {}
+        errors: dict[str, str] = {}
 
         if user_input is not None:
             try:
@@ -157,7 +168,7 @@ class IndraConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return "cannot_connect"
         return "" if devices else "no_devices"
 
-    def _async_save_login(self, token: str):
+    def _async_save_login(self, token: str) -> ConfigFlowResult:
         """Create the entry, or update it and reload when logging in again."""
         login = {CONF_MOBILE_KEY: self._mobile_key, CONF_JWT_TOKEN: token}
         if self.source == config_entries.SOURCE_REAUTH:
@@ -173,7 +184,7 @@ class IndraConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry):
+    def async_get_options_flow(config_entry: ConfigEntry) -> "IndraOptionsFlowHandler":
         """Get the options flow for this handler."""
         return IndraOptionsFlowHandler()
 
@@ -181,7 +192,9 @@ class IndraConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class IndraOptionsFlowHandler(config_entries.OptionsFlow):
     """Handle options flow for Indra EV Charger."""
 
-    async def async_step_init(self, user_input=None):
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Manage the options."""
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)

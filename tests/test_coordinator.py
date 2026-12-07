@@ -177,6 +177,25 @@ async def test_a_charger_without_a_site_skips_site_telemetry(
     assert config_entry.runtime_data.coordinator.data["devices"][fixtures.DEVICE_UID]["telemetry"] == {}
 
 
+
+async def test_a_charger_listed_without_a_uid_is_a_failed_update(
+    hass: HomeAssistant, config_entry
+) -> None:
+    """Nothing is asked about a charger with no id: the poll fails instead."""
+    with mock_api() as mocks:
+        await _setup(hass, config_entry)
+        coordinator = config_entry.runtime_data.coordinator
+        mocks["get_devices"].return_value = [
+            {key: value for key, value in fixtures.DEVICES[0].items() if key != "deviceUID"}
+        ]
+        mocks["get_device_properties"].reset_mock()
+        await coordinator.async_refresh()
+
+    assert (coordinator.last_update_success, mocks["get_device_properties"].call_count) == (
+        False,
+        0,
+    )
+
 # -- the poll interval ----------------------------------------------------------
 
 

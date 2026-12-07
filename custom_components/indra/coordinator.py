@@ -2,10 +2,9 @@
 
 import asyncio
 import logging
-from datetime import timedelta
-from typing import Any
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import device_registry as dr
@@ -14,6 +13,10 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import IndraApi, IndraApiError, IndraAuthError
+
+if TYPE_CHECKING:
+    # data.py imports this module, so the alias is for the type checker only.
+    from .data import IndraConfigEntry
 from .const import (
     CONF_JWT_TOKEN,
     TOKEN_REFRESH_BEFORE,
@@ -42,16 +45,18 @@ def charger_uids(device: dr.DeviceEntry) -> set[str]:
 class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Coordinator to manage data updates from Indra API."""
 
+    config_entry: "IndraConfigEntry"
+
     def __init__(
-        self, hass: HomeAssistant, api: IndraApi, entry: ConfigEntry
+        self, hass: HomeAssistant, api: IndraApi, entry: "IndraConfigEntry"
     ) -> None:
         """Initialize the coordinator."""
-        self._entry = entry
         scan_interval = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
 
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=entry,
             name=DOMAIN,
             update_interval=timedelta(seconds=scan_interval),
         )
@@ -60,9 +65,9 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Track session energy baselines (activeEnergyToEv at plug-in)
         self._session_baselines: dict[str, float | None] = {}
         self._prev_cable_connected: dict[str, bool] = {}
-        self._store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self._storage_loaded = False
-        self._last_token_refresh_attempt = None
+        self._last_token_refresh_attempt: datetime | None = None
 
     async def _load_baselines(self) -> None:
         """Load persisted session baselines from disk."""
@@ -88,10 +93,10 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         The token is refreshed in memory; without this, setup would start
         from the old (eventually expired) token after every restart.
         """
-        if self.api.jwt_token and self._entry.data.get(CONF_JWT_TOKEN) != self.api.jwt_token:
+        if self.api.jwt_token and self.config_entry.data.get(CONF_JWT_TOKEN) != self.api.jwt_token:
             self.hass.config_entries.async_update_entry(
-                self._entry,
-                data={**self._entry.data, CONF_JWT_TOKEN: self.api.jwt_token},
+                self.config_entry,
+                data={**self.config_entry.data, CONF_JWT_TOKEN: self.api.jwt_token},
             )
 
     async def async_refresh_rejected_token(self) -> bool:
@@ -141,7 +146,7 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def update_interval_from_options(self) -> None:
         """Update the scan interval from config entry options."""
-        scan_interval = self._entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+        scan_interval = self.config_entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
         self.update_interval = timedelta(seconds=scan_interval)
 
     async def _async_update_data(self, retry: int = 0) -> dict[str, Any]:
@@ -180,7 +185,7 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         data: dict[str, Any] = {"devices": {}}
         baselines_changed = False
         for device, device_data in zip(devices, fetched, strict=True):
-            device_uid = device.get("deviceUID")
+            device_uid: str = device["deviceUID"]
             baselines_changed |= self._track_session_baseline(device_uid, device_data)
             device_data["session_energy_baseline"] = self._session_baselines.get(
                 device_uid
@@ -203,14 +208,18 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not current_uids:
             return
         registry = dr.async_get(self.hass)
-        entry_id = self._entry.entry_id
+        entry_id = self.config_entry.entry_id
         for device in dr.async_entries_for_config_entry(registry, entry_id):
             if not charger_uids(device) & current_uids:
                 registry.async_update_device(device.id, remove_config_entry_id=entry_id)
 
     async def _fetch_device(self, device: dict[str, Any]) -> dict[str, Any]:
-        """Fetch one charger's properties, telemetry, session and schedules."""
-        device_uid = device.get("deviceUID")
+        """Fetch one charger's properties, telemetry, session and schedules.
+
+        A charger listed without a deviceUID raises KeyError, a malformed
+        response, before any request is made for it.
+        """
+        device_uid: str = device["deviceUID"]
         location_uid = device.get("location", {}).get("locationUID")
 
         # None of these depends on another, and each can take up to
