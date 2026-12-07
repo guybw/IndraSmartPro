@@ -27,6 +27,10 @@ _LOGGER = logging.getLogger(__name__)
 STORAGE_KEY = f"{DOMAIN}_session_baselines"
 STORAGE_VERSION = 1
 
+# What a garbled response raises while being read: a body that is not JSON
+# (requests' JSONDecodeError is a ValueError) or JSON of an unexpected shape.
+MALFORMED_RESPONSE_ERRORS = (ValueError, TypeError, AttributeError, KeyError)
+
 
 class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Coordinator to manage data updates from Indra API."""
@@ -83,6 +87,17 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 data={**self._entry.data, CONF_JWT_TOKEN: self.api.jwt_token},
             )
 
+    async def async_refresh_rejected_token(self) -> bool:
+        """Ask Indra to renew a token it has just rejected, and keep the new one.
+
+        Returns whether Indra issued one. Raises IndraApiError if Indra
+        could not be reached.
+        """
+        refreshed = await self.hass.async_add_executor_job(self.api.refresh_token)
+        if refreshed:
+            self._save_token()
+        return refreshed
+
     async def _refresh_token_if_due(self) -> None:
         """Refresh the token before it expires, and keep the new one."""
         expiry = self.api.token_expiry()
@@ -124,135 +139,113 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_update_data(self, retry: int = 0) -> dict[str, Any]:
         """Fetch data from API."""
-        # Restore baselines from disk on first run
         await self._load_baselines()
 
         if not retry:
             await self._refresh_token_if_due()
 
         try:
-            # Get devices
-            devices = await self.hass.async_add_executor_job(self.api.get_devices)
-            self.devices = devices
-
-            data = {"devices": {}}
-            baselines_changed = False
-
-            for device in devices:
-                device_uid = device.get("deviceUID")
-                location_uid = device.get("location", {}).get("locationUID")
-
-                # Get device properties
-                props = await self.hass.async_add_executor_job(
-                    self.api.get_device_properties, device_uid
-                )
-
-                # Get telemetry if location available
-                telemetry = {}
-                if location_uid:
-                    telemetry = await self.hass.async_add_executor_job(
-                        self.api.get_telemetry, location_uid
-                    )
-
-                # Get solar status
-                solar = await self.hass.async_add_executor_job(
-                    self.api.get_solar_status, device_uid
-                )
-
-                # Get device telemetry (power, current, voltage)
-                device_telemetry = await self.hass.async_add_executor_job(
-                    self.api.get_device_telemetry, device_uid
-                )
-
-                # Get current transaction for session energy
-                current_txn = await self.hass.async_add_executor_job(
-                    self.api.get_current_transaction, device_uid
-                )
-
-                # Get schedules for this device
-                all_schedules = await self.hass.async_add_executor_job(
-                    self.api.get_schedules
-                )
-                device_schedules = [
-                    s for s in all_schedules
-                    if s.get("deviceUId") == device_uid
-                ]
-
-                # Session energy baseline tracking.
-                # This matches the Cable Connected binary sensor logic: any
-                # cableState other than a known-unplugged one (see
-                # CABLE_STATES_UNPLUGGED) counts as connected. Values like
-                # "notCharging" and "disabled" mean the cable is connected
-                # but not actively charging (e.g. supplier paused the charge
-                # overnight, or charging isn't currently permitted).
-                cable_state = props.get("cableState", {}).get("settingValue") or ""
-                cable_connected = cable_state not in CABLE_STATES_UNPLUGGED
-                was_connected = self._prev_cable_connected.get(device_uid, False)
-                telem_data = device_telemetry.get("data", {})
-                current_energy_wh = telem_data.get("activeEnergyToEv")
-
-                # Cable just unplugged - clear baseline
-                if was_connected and not cable_connected:
-                    if device_uid in self._session_baselines:
-                        del self._session_baselines[device_uid]
-                        _LOGGER.debug("Cable unplugged, cleared baseline")
-                    baselines_changed = True
-
-                # Cable just plugged in - set new baseline
-                if cable_connected and not was_connected:
-                    if current_energy_wh is not None:
-                        self._session_baselines[device_uid] = current_energy_wh
-                        _LOGGER.debug(
-                            "Cable plugged in, baseline: %s Wh",
-                            current_energy_wh,
-                        )
-                    baselines_changed = True
-
-                if cable_connected != was_connected:
-                    self._prev_cable_connected[device_uid] = cable_connected
-
-                data["devices"][device_uid] = {
-                    "device_info": device,
-                    "properties": props,
-                    "telemetry": telemetry,
-                    "device_telemetry": device_telemetry,
-                    "current_transaction": current_txn,
-                    "solar": solar,
-                    "session_energy_baseline": self._session_baselines.get(device_uid),
-                    "schedules": device_schedules,
-                }
-
-            # Only write to disk when baselines or cable states change
-            if baselines_changed:
-                await self._save_baselines()
-
-            return data
-
+            return await self._fetch_all_devices()
         except IndraAuthError as err:
-            # Try to refresh token, but only once to avoid an unbounded
-            # retry loop if the API keeps reporting the refreshed token
-            # as invalid (e.g. a persistent server-side auth problem).
-            if retry:
-                raise ConfigEntryAuthFailed(
-                    f"Authentication failed after refresh: {err}"
-                ) from err
-            _LOGGER.warning("Auth error, attempting token refresh")
-            try:
-                refreshed = await self.hass.async_add_executor_job(
-                    self.api.refresh_token
-                )
-            except IndraApiError as refresh_err:
-                raise UpdateFailed(f"Token refresh failed: {refresh_err}") from refresh_err
-            if not refreshed:
-                # Indra refused to renew the token: ask the user to log in
-                # again rather than failing every poll from now on.
-                raise ConfigEntryAuthFailed(f"Authentication failed: {err}") from err
-            self._save_token()
-            # Retry once after refresh
-            return await self._async_update_data(retry=retry + 1)
-
+            return await self._recover_from_auth_error(err, retry)
         except IndraApiError as err:
             raise UpdateFailed(f"Error fetching data: {err}") from err
+        except MALFORMED_RESPONSE_ERRORS as err:
+            raise UpdateFailed(
+                f"Indra sent a response that could not be read: {type(err).__name__}"
+            ) from err
 
-        except Exception as err:
-            raise UpdateFailed(f"Unexpected error: {err}") from err
+    async def _fetch_all_devices(self) -> dict[str, Any]:
+        """Poll every charger on the account and track session baselines."""
+        devices = await self.hass.async_add_executor_job(self.api.get_devices)
+        self.devices = devices
+
+        data: dict[str, Any] = {"devices": {}}
+        baselines_changed = False
+        for device in devices:
+            device_uid = device.get("deviceUID")
+            device_data = await self._fetch_device(device)
+            baselines_changed |= self._track_session_baseline(device_uid, device_data)
+            device_data["session_energy_baseline"] = self._session_baselines.get(
+                device_uid
+            )
+            data["devices"][device_uid] = device_data
+
+        # Only write to disk when baselines or cable states change
+        if baselines_changed:
+            await self._save_baselines()
+        return data
+
+    async def _fetch_device(self, device: dict[str, Any]) -> dict[str, Any]:
+        """Fetch one charger's properties, telemetry, session and schedules."""
+        device_uid = device.get("deviceUID")
+        location_uid = device.get("location", {}).get("locationUID")
+        run = self.hass.async_add_executor_job
+
+        props = await run(self.api.get_device_properties, device_uid)
+        telemetry = await run(self.api.get_telemetry, location_uid) if location_uid else {}
+        solar = await run(self.api.get_solar_status, device_uid)
+        device_telemetry = await run(self.api.get_device_telemetry, device_uid)
+        current_txn = await run(self.api.get_current_transaction, device_uid)
+        all_schedules = await run(self.api.get_schedules)
+
+        return {
+            "device_info": device,
+            "properties": props,
+            "telemetry": telemetry,
+            "device_telemetry": device_telemetry,
+            "current_transaction": current_txn,
+            "solar": solar,
+            "schedules": [s for s in all_schedules if s.get("deviceUId") == device_uid],
+        }
+
+    def _track_session_baseline(self, device_uid: str, device_data: dict[str, Any]) -> bool:
+        """Reset the session energy baseline on plug-in and unplug.
+
+        Matches the Cable Connected binary sensor: any cableState other than
+        a known-unplugged one (CABLE_STATES_UNPLUGGED) counts as connected,
+        so "notCharging" and "disabled" (supplier paused the charge, or
+        charging isn't permitted yet) keep the session going.
+        Returns True if anything that is persisted changed.
+        """
+        props = device_data["properties"]
+        cable_state = props.get("cableState", {}).get("settingValue") or ""
+        cable_connected = cable_state not in CABLE_STATES_UNPLUGGED
+        was_connected = self._prev_cable_connected.get(device_uid, False)
+        if cable_connected == was_connected:
+            return False
+
+        self._prev_cable_connected[device_uid] = cable_connected
+        if not cable_connected:
+            self._session_baselines.pop(device_uid, None)
+            _LOGGER.debug("Cable unplugged, cleared baseline")
+            return True
+        current_energy_wh = (
+            device_data["device_telemetry"].get("data", {}).get("activeEnergyToEv")
+        )
+        if current_energy_wh is not None:
+            self._session_baselines[device_uid] = current_energy_wh
+            _LOGGER.debug("Cable plugged in, baseline: %s Wh", current_energy_wh)
+        return True
+
+    async def _recover_from_auth_error(
+        self, err: IndraAuthError, retry: int
+    ) -> dict[str, Any]:
+        """Refresh the token once and poll again, or ask the user to log in."""
+        # Only once, to avoid an unbounded retry loop if the API keeps
+        # reporting the refreshed token as invalid (e.g. a persistent
+        # server-side auth problem).
+        if retry:
+            raise ConfigEntryAuthFailed(
+                f"Authentication failed after refresh: {err}"
+            ) from err
+        _LOGGER.warning("Auth error, attempting token refresh")
+        try:
+            refreshed = await self.async_refresh_rejected_token()
+        except IndraApiError as refresh_err:
+            raise UpdateFailed(f"Token refresh failed: {refresh_err}") from refresh_err
+        if not refreshed:
+            # Indra refused to renew the token: ask the user to log in
+            # again rather than failing every poll from now on.
+            raise ConfigEntryAuthFailed(f"Authentication failed: {err}") from err
+        return await self._async_update_data(retry=retry + 1)

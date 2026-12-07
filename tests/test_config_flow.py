@@ -1,14 +1,24 @@
-"""Tests for the config flow: first login and logging in again (reauth)."""
+"""Tests for the config flow: first login, logging in again (reauth) and options."""
 
+from contextlib import ExitStack, contextmanager
 from unittest.mock import patch
 
+import pytest
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
 
+from custom_components.indra import config_flow
 from custom_components.indra.api import IndraApi, IndraApiError, IndraAuthError
-from custom_components.indra.const import CONF_JWT_TOKEN, CONF_MOBILE_KEY, DOMAIN
+from custom_components.indra.const import (
+    CONF_JWT_TOKEN,
+    CONF_MOBILE_KEY,
+    CONF_SCAN_INTERVAL,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+    MAX_SCAN_INTERVAL,
+)
 
 from . import fixtures
 from .conftest import mock_api
@@ -16,59 +26,146 @@ from .conftest import mock_api
 NEW_TOKEN = "n" * 64
 
 
-def _login(**overrides):
-    """Patch the magic link login calls."""
+@pytest.fixture(autouse=True)
+def no_poll_wait(monkeypatch):
+    """Don't sleep between token polls; the attempt count is what matters."""
+    monkeypatch.setattr(config_flow, "TOKEN_POLL_INTERVAL", 0)
+
+
+@contextmanager
+def login(**overrides):
+    """Patch the magic link login calls; yields the mocks by method name."""
     methods = {
         "request_magic_link": {"return_value": "hash"},
         "get_token": {"return_value": NEW_TOKEN},
     }
     methods.update(overrides)
-    return [patch.object(IndraApi, name, **kw) for name, kw in methods.items()]
+    with ExitStack() as stack:
+        yield {
+            name: stack.enter_context(patch.object(IndraApi, name, **kwargs))
+            for name, kwargs in methods.items()
+        }
+
+
+@contextmanager
+def setup_skipped():
+    """Create entries without setting the integration up."""
+    with patch("custom_components.indra.async_setup_entry", return_value=True):
+        yield
+
+
+async def _submit_email(hass: HomeAssistant) -> dict:
+    """Start a user flow and submit the email; returns the next step."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["step_id"] == "user"
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"email": fixtures.EMAIL}
+    )
+
+
+async def _press_submit(hass: HomeAssistant, result: dict) -> dict:
+    return await hass.config_entries.flow.async_configure(result["flow_id"], {})
+
+
+# -- first login ---------------------------------------------------------------
 
 
 async def test_user_flow_creates_entry(hass: HomeAssistant) -> None:
-    patches = _login()
-    for p in patches:
-        p.start()
-    try:
-        with mock_api(), patch(
-            "custom_components.indra.async_setup_entry", return_value=True
-        ):
-            result = await hass.config_entries.flow.async_init(
-                DOMAIN, context={"source": config_entries.SOURCE_USER}
-            )
-            assert result["step_id"] == "user"
-            result = await hass.config_entries.flow.async_configure(
-                result["flow_id"], {"email": fixtures.EMAIL}
-            )
-            assert result["step_id"] == "verify"
-            result = await hass.config_entries.flow.async_configure(
-                result["flow_id"], {}
-            )
-    finally:
-        for p in patches:
-            p.stop()
+    with login(), mock_api(), setup_skipped():
+        result = await _submit_email(hass)
+        assert result["step_id"] == "verify"
+        result = await _press_submit(hass, result)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"]["email"] == fixtures.EMAIL
     assert result["data"][CONF_JWT_TOKEN] == NEW_TOKEN
 
 
 async def test_user_flow_cannot_connect(hass: HomeAssistant) -> None:
-    patches = _login(request_magic_link={"side_effect": IndraApiError("GET magic_link failed")})
-    for p in patches:
-        p.start()
-    try:
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
-        )
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {"email": fixtures.EMAIL}
-        )
-    finally:
-        for p in patches:
-            p.stop()
+    with login(request_magic_link={"side_effect": IndraApiError("GET magic_link failed")}):
+        result = await _submit_email(hass)
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "cannot_connect"}
+
+
+async def test_unexpected_error_requesting_link_shows_unknown_then_recovers(
+    hass: HomeAssistant,
+) -> None:
+    with login(request_magic_link={"side_effect": RuntimeError("boom")}) as mocks:
+        result = await _submit_email(hass)
+        assert result["errors"] == {"base": "unknown"}
+
+        mocks["request_magic_link"].side_effect = None
+        mocks["request_magic_link"].return_value = "hash"
+        with mock_api(), setup_skipped():
+            result = await hass.config_entries.flow.async_configure(
+                result["flow_id"], {"email": fixtures.EMAIL}
+            )
+            result = await _press_submit(hass, result)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_account_already_configured_aborts(hass: HomeAssistant, config_entry) -> None:
+    config_entry.add_to_hass(hass)
+    with login() as mocks:
+        result = await _submit_email(hass)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    mocks["request_magic_link"].assert_not_called()
+
+
+# -- waiting for the magic link to be clicked ----------------------------------
+
+
+async def test_token_polling_rides_out_api_errors(hass: HomeAssistant) -> None:
+    """A network blip while waiting for the click doesn't end the login."""
+    poll_answers = [IndraApiError("GET token failed: Timeout"), None, NEW_TOKEN]
+    with login(get_token={"side_effect": poll_answers}) as mocks, mock_api(), setup_skipped():
+        result = await _press_submit(hass, await _submit_email(hass))
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mocks["get_token"].call_count == len(poll_answers)
+
+
+async def test_link_never_clicked_times_out_then_recovers(hass: HomeAssistant) -> None:
+    with login(get_token={"return_value": None}) as mocks:
+        result = await _press_submit(hass, await _submit_email(hass))
+        assert result["step_id"] == "verify"
+        assert result["errors"] == {"base": "auth_timeout"}
+        assert mocks["get_token"].call_count == config_flow.TOKEN_POLL_ATTEMPTS
+
+        mocks["get_token"].return_value = NEW_TOKEN
+        with mock_api(), setup_skipped():
+            result = await _press_submit(hass, result)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_unexpected_error_while_polling_shows_unknown(hass: HomeAssistant) -> None:
+    """A bug is reported at once rather than silently waiting out the timeout."""
+    with login(get_token={"side_effect": RuntimeError("boom")}) as mocks:
+        result = await _press_submit(hass, await _submit_email(hass))
+    assert result["errors"] == {"base": "unknown"}
+    assert mocks["get_token"].call_count == 1
+
+
+# -- checking the new login can see a charger ----------------------------------
+
+
+async def test_account_with_no_chargers_shows_no_devices(hass: HomeAssistant) -> None:
+    with login(), mock_api(get_devices={"return_value": []}):
+        result = await _press_submit(hass, await _submit_email(hass))
+    assert result["step_id"] == "verify"
+    assert result["errors"] == {"base": "no_devices"}
+
+
+async def test_charger_lookup_failure_shows_cannot_connect(hass: HomeAssistant) -> None:
+    with login(), mock_api(get_devices={"side_effect": IndraApiError("GET devices failed")}):
+        result = await _press_submit(hass, await _submit_email(hass))
+    assert result["step_id"] == "verify"
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
+# -- logging in again ------------------------------------------------------------
 
 
 def _reauth_flows(hass: HomeAssistant) -> list:
@@ -102,7 +199,7 @@ async def test_refused_refresh_while_running_starts_reauth(
         config_entry.add_to_hass(hass)
         assert await hass.config_entries.async_setup(config_entry.entry_id)
         await hass.async_block_till_done()
-        coordinator = hass.data[DOMAIN][config_entry.entry_id]
+        coordinator = config_entry.runtime_data.coordinator
 
         mocks["get_devices"].side_effect = IndraAuthError("expired")
         mocks["refresh_token"].return_value = False
@@ -117,25 +214,14 @@ async def test_reauth_flow_updates_token_and_reloads(
 ) -> None:
     config_entry.add_to_hass(hass)
     old_key = config_entry.data[CONF_MOBILE_KEY]
-    patches = _login()
-    for p in patches:
-        p.start()
-    try:
-        with mock_api():
-            result = await config_entry.start_reauth_flow(hass)
-            assert result["step_id"] == "reauth_confirm"
-            assert result["description_placeholders"]["email"] == fixtures.EMAIL
-            result = await hass.config_entries.flow.async_configure(
-                result["flow_id"], {}
-            )
-            assert result["step_id"] == "verify"
-            result = await hass.config_entries.flow.async_configure(
-                result["flow_id"], {}
-            )
-            await hass.async_block_till_done()
-    finally:
-        for p in patches:
-            p.stop()
+    with login(), mock_api():
+        result = await config_entry.start_reauth_flow(hass)
+        assert result["step_id"] == "reauth_confirm"
+        assert result["description_placeholders"]["email"] == fixtures.EMAIL
+        result = await _press_submit(hass, result)
+        assert result["step_id"] == "verify"
+        result = await _press_submit(hass, result)
+        await hass.async_block_till_done()
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
     assert config_entry.data[CONF_JWT_TOKEN] == NEW_TOKEN
@@ -149,16 +235,45 @@ async def test_reauth_cannot_connect_shows_error(
     hass: HomeAssistant, config_entry
 ) -> None:
     config_entry.add_to_hass(hass)
-    patches = _login(request_magic_link={"side_effect": IndraApiError("GET magic_link failed")})
-    for p in patches:
-        p.start()
-    try:
+    with login(request_magic_link={"side_effect": IndraApiError("GET magic_link failed")}):
         result = await config_entry.start_reauth_flow(hass)
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {}
-        )
-    finally:
-        for p in patches:
-            p.stop()
+        result = await _press_submit(hass, result)
     assert result["step_id"] == "reauth_confirm"
     assert result["errors"] == {"base": "cannot_connect"}
+
+
+# -- options ----------------------------------------------------------------------
+
+
+async def test_options_form_starts_at_the_current_interval(
+    hass: HomeAssistant, config_entry
+) -> None:
+    config_entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    assert result["step_id"] == "init"
+    default = next(
+        key.default() for key in result["data_schema"].schema if key == CONF_SCAN_INTERVAL
+    )
+    assert default == DEFAULT_SCAN_INTERVAL
+
+
+async def test_options_save_a_new_interval(hass: HomeAssistant, config_entry) -> None:
+    config_entry.add_to_hass(hass)
+    with setup_skipped():
+        result = await hass.config_entries.options.async_init(config_entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {CONF_SCAN_INTERVAL: MAX_SCAN_INTERVAL}
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert config_entry.options[CONF_SCAN_INTERVAL] == MAX_SCAN_INTERVAL
+
+
+async def test_options_reject_an_interval_out_of_range(
+    hass: HomeAssistant, config_entry
+) -> None:
+    config_entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    with pytest.raises(InvalidData):
+        await hass.config_entries.options.async_configure(
+            result["flow_id"], {CONF_SCAN_INTERVAL: MAX_SCAN_INTERVAL + 1}
+        )
