@@ -1,0 +1,132 @@
+"""Monthly charging totals, read from Indra's session history.
+
+Totals are summed from the sessions themselves rather than taken from
+/api/reports/monthly, whose figures have not been checked against them.
+A session counts towards the month it started in (Home Assistant's local
+time), the way the Indra app files it, and always whole: some sessions run
+for days or months, so their energy is never spread over their duration.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
+
+from .api import IndraApiError
+from .const import DOMAIN
+from .coordinator import MALFORMED_RESPONSE_ERRORS
+from .sessions import ChargingSession, SessionHistory
+
+_LOGGER = logging.getLogger(__name__)
+
+# Past months never change and the current one grows a session at a time,
+# so there is no need to poll the history as often as the charger itself.
+HISTORY_SCAN_INTERVAL = timedelta(minutes=30)
+
+# Energy figures are reported to the nearest 10 Wh, as Indra reports them.
+ENERGY_DECIMALS = 2
+
+# Label for sessions Indra records without a charge owner.
+UNKNOWN_CHARGE_OWNER = "unknown"
+
+
+@dataclass(frozen=True)
+class EnergySummary:
+    """How many sessions there were and how much energy they delivered."""
+
+    session_count: int = 0
+    energy_kwh: float = 0.0
+    energy_kwh_by_charge_owner: dict[str, float] = field(default_factory=dict)
+
+    @classmethod
+    def of(cls, sessions: Iterable[ChargingSession]) -> EnergySummary:
+        """Sum ``sessions``, rounding each total to ENERGY_DECIMALS."""
+        count = 0
+        total = 0.0
+        by_owner: dict[str, float] = defaultdict(float)
+        for session in sessions:
+            count += 1
+            total += session.energy_kwh
+            by_owner[session.charge_owner or UNKNOWN_CHARGE_OWNER] += session.energy_kwh
+        return cls(
+            session_count=count,
+            energy_kwh=round(total, ENERGY_DECIMALS),
+            energy_kwh_by_charge_owner={
+                owner: round(kwh, ENERGY_DECIMALS) for owner, kwh in by_owner.items()
+            },
+        )
+
+
+@dataclass(frozen=True)
+class MonthlyHistory:
+    """The sessions of the current and previous local month."""
+
+    this_month_start: date
+    this_month: tuple[ChargingSession, ...]
+    last_month: tuple[ChargingSession, ...]
+
+    def this_month_summary(self, device_uid: str) -> EnergySummary:
+        """Totals for one charger's sessions started this month."""
+        return EnergySummary.of(_on_device(self.this_month, device_uid))
+
+    def last_month_summary(self, device_uid: str) -> EnergySummary:
+        """Totals for one charger's sessions started last month."""
+        return EnergySummary.of(_on_device(self.last_month, device_uid))
+
+
+def _on_device(
+    sessions: Iterable[ChargingSession], device_uid: str
+) -> Iterable[ChargingSession]:
+    return (session for session in sessions if session.device_uid == device_uid)
+
+
+def month_starts(today: date) -> tuple[date, date]:
+    """First days of the previous month and of the month containing ``today``."""
+    this_month = today.replace(day=1)
+    last_month = (this_month - timedelta(days=1)).replace(day=1)
+    return last_month, this_month
+
+
+class IndraHistoryCoordinator(DataUpdateCoordinator[MonthlyHistory]):
+    """Polls the session history for this month and last month."""
+
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, history: SessionHistory
+    ) -> None:
+        """Read sessions from ``history`` every HISTORY_SCAN_INTERVAL."""
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN}_history",
+            update_interval=HISTORY_SCAN_INTERVAL,
+        )
+        self._history = history
+
+    async def _async_update_data(self) -> MonthlyHistory:
+        """Fetch the sessions started since the first of last month."""
+        today = dt_util.now().date()
+        last_month_start, this_month_start = month_starts(today)
+        # Login failures are left to the charger coordinator, which refreshes
+        # the token or starts reauth; here they only make the totals stale.
+        try:
+            sessions = await self._history.async_get_sessions(last_month_start, today)
+        except IndraApiError as err:
+            raise UpdateFailed(f"Error fetching charging history: {err}") from err
+        except MALFORMED_RESPONSE_ERRORS as err:
+            raise UpdateFailed(
+                f"Indra sent charging history that could not be read: {err}"
+            ) from err
+        return MonthlyHistory(
+            this_month_start=this_month_start,
+            this_month=tuple(s for s in sessions if s.local_start_date() >= this_month_start),
+            last_month=tuple(s for s in sessions if s.local_start_date() < this_month_start),
+        )

@@ -58,6 +58,8 @@ def mock_api(scenario: dict | None = None, **overrides):
         "get_device_telemetry": {"side_effect": lambda uid: data["device_telemetry"]},
         "get_current_transaction": {"side_effect": lambda uid: data["transaction"]},
         "get_schedules": {"return_value": data["schedules"]},
+        "get_transaction_index": {"return_value": []},
+        "get_transaction": {"return_value": None},
         "start_boost": {"return_value": True},
         "stop_boost": {"return_value": True},
         "lock_charger": {"return_value": True},
