@@ -70,7 +70,7 @@ rules:
     comment: README "Configuration" explains the email and magic-link steps.
   entity-unavailable:
     status: done
-    comment: Coordinator entities go unavailable when a poll fails; the solar switch also does when solar status is missing, and the monthly energy sensors when the history cannot be read.
+    comment: Coordinator entities go unavailable when a poll fails; the solar switch also does when solar status is missing, and the monthly energy and report sensors when the history or monthly report cannot be read.
   integration-owner:
     status: done
     comment: manifest.json lists a codeowner.

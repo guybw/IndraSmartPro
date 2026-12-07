@@ -86,8 +86,29 @@ async def async_setup_entry(
             )
             for description in MONTHLY_ENERGY_DESCRIPTIONS
         )
+    entities.extend(_report_sensors(history_coordinator, coordinator.data))
 
     async_add_entities(entities)
+
+
+def _report_sensors(
+    history_coordinator: IndraHistoryCoordinator, data: dict[str, Any]
+) -> list[SensorEntity]:
+    """Monthly report sensors, on the first charger only.
+
+    The report covers the whole account; one copy per charger would show
+    the same figure several times and invite adding them up.
+    """
+    devices = data.get("devices", {})
+    if not devices:
+        return []
+    device_uid, device_data = next(iter(devices.items()))
+    return [
+        IndraMonthlyReportSensor(
+            history_coordinator, device_uid, device_data.get("device_info", {}), description
+        )
+        for description in MONTHLY_REPORT_DESCRIPTIONS
+    ]
 
 
 class _FixedKeySensor(IndraEntity, SensorEntity):
@@ -395,11 +416,24 @@ FIXED_SENSORS: tuple[type[_FixedKeySensor], ...] = (
 
 
 @dataclass(frozen=True, kw_only=True)
-class MonthlyEnergyDescription(SensorEntityDescription):
-    """A monthly energy sensor: which month it sums, and when that month began."""
+class MonthDescription(SensorEntityDescription):
+    """A sensor about one calendar month, and when that month began."""
+
+    last_reset: Callable[[MonthlyHistory], datetime] | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class MonthlyEnergyDescription(MonthDescription):
+    """A monthly energy sensor summed from one charger's sessions."""
 
     summary: Callable[[MonthlyHistory, str], EnergySummary]
-    last_reset: Callable[[MonthlyHistory], datetime] | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class MonthlyReportDescription(MonthDescription):
+    """A monthly energy sensor read from Indra's account-wide monthly report."""
+
+    report_kwh: Callable[[MonthlyHistory], float | None]
 
 
 def _start_of_this_month(history: MonthlyHistory) -> datetime:
@@ -409,46 +443,68 @@ def _start_of_this_month(history: MonthlyHistory) -> datetime:
 # Monthly totals are shown to the nearest 10 Wh, as Indra reports them.
 MONTHLY_ENERGY_DISPLAY_PRECISION = 2
 
+_MONTHLY_ENERGY: dict[str, Any] = {
+    "device_class": SensorDeviceClass.ENERGY,
+    "native_unit_of_measurement": UnitOfEnergy.KILO_WATT_HOUR,
+    "suggested_display_precision": MONTHLY_ENERGY_DISPLAY_PRECISION,
+}
+# TOTAL with a monthly last_reset, not TOTAL_INCREASING, so statistics read
+# the drop on the 1st as a new cycle rather than a meter fault.
+_RESETS_MONTHLY: dict[str, Any] = {
+    "state_class": SensorStateClass.TOTAL,
+    "last_reset": _start_of_this_month,
+}
+
 MONTHLY_ENERGY_DESCRIPTIONS: tuple[MonthlyEnergyDescription, ...] = (
     MonthlyEnergyDescription(
         key="energy_this_month",
         translation_key="energy_this_month",
-        device_class=SensorDeviceClass.ENERGY,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        suggested_display_precision=MONTHLY_ENERGY_DISPLAY_PRECISION,
-        # TOTAL with a monthly last_reset, not TOTAL_INCREASING, so statistics
-        # read the drop on the 1st as a new cycle rather than a meter fault.
-        state_class=SensorStateClass.TOTAL,
         summary=MonthlyHistory.this_month_summary,
-        last_reset=_start_of_this_month,
+        **_MONTHLY_ENERGY,
+        **_RESETS_MONTHLY,
     ),
     MonthlyEnergyDescription(
         key="energy_last_month",
         translation_key="energy_last_month",
-        device_class=SensorDeviceClass.ENERGY,
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        suggested_display_precision=MONTHLY_ENERGY_DISPLAY_PRECISION,
         summary=MonthlyHistory.last_month_summary,
+        **_MONTHLY_ENERGY,
     ),
 )
 
+MONTHLY_REPORT_DESCRIPTIONS: tuple[MonthlyReportDescription, ...] = (
+    MonthlyReportDescription(
+        key="report_energy_this_month",
+        translation_key="report_energy_this_month",
+        report_kwh=lambda history: history.this_month_report_kwh,
+        **_MONTHLY_ENERGY,
+        **_RESETS_MONTHLY,
+    ),
+    MonthlyReportDescription(
+        key="report_energy_last_month",
+        translation_key="report_energy_last_month",
+        report_kwh=lambda history: history.last_month_report_kwh,
+        **_MONTHLY_ENERGY,
+    ),
+)
 
-class IndraMonthlyEnergySensor(
-    CoordinatorEntity[IndraHistoryCoordinator], SensorEntity
-):
-    """Energy charged in a calendar month, summed from Indra's session history."""
+# Tells users why these differ from the session-based monthly sensors.
+REPORT_COUNTS_ENERGY_BY = "delivery_day"
+
+
+class IndraMonthSensor(CoordinatorEntity[IndraHistoryCoordinator], SensorEntity):
+    """A sensor on one charger's device, fed by the history coordinator."""
 
     _attr_has_entity_name = True
-    entity_description: MonthlyEnergyDescription
+    entity_description: MonthDescription
 
     def __init__(
         self,
         coordinator: IndraHistoryCoordinator,
         device_uid: str,
         device: dict[str, Any],
-        description: MonthlyEnergyDescription,
+        description: MonthDescription,
     ) -> None:
-        """Attach the sensor to one charger's monthly totals."""
+        """Attach the sensor to one charger's device."""
         super().__init__(coordinator)
         self.entity_description = description
         self._device_uid = device_uid
@@ -461,6 +517,31 @@ class IndraMonthlyEnergySensor(
         return super().available and self.coordinator.data is not None
 
     @property
+    def last_reset(self) -> datetime | None:
+        """When the month being summed began, for the TOTAL sensor."""
+        if self.entity_description.last_reset is None:
+            return None
+        return self.entity_description.last_reset(self.coordinator.data)
+
+
+class IndraMonthlyReportSensor(IndraMonthSensor):
+    """Energy delivered in a calendar month, as Indra's monthly report gives it."""
+
+    entity_description: MonthlyReportDescription
+    _attr_extra_state_attributes = {"counts_energy_by": REPORT_COUNTS_ENERGY_BY}
+
+    @property
+    def native_value(self) -> float | None:
+        """Kilowatt-hours in the report; None if Indra has no report."""
+        return self.entity_description.report_kwh(self.coordinator.data)
+
+
+class IndraMonthlyEnergySensor(IndraMonthSensor):
+    """Energy charged in a calendar month, summed from Indra's session history."""
+
+    entity_description: MonthlyEnergyDescription
+
+    @property
     def _summary(self) -> EnergySummary:
         return self.entity_description.summary(self.coordinator.data, self._device_uid)
 
@@ -468,13 +549,6 @@ class IndraMonthlyEnergySensor(
     def native_value(self) -> float:
         """Kilowatt-hours charged in the month."""
         return self._summary.energy_kwh
-
-    @property
-    def last_reset(self) -> datetime | None:
-        """When the month being summed began, for the TOTAL sensor."""
-        if self.entity_description.last_reset is None:
-            return None
-        return self.entity_description.last_reset(self.coordinator.data)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

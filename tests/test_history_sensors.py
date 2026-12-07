@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -230,3 +230,124 @@ async def test_months_roll_over_at_local_midnight(
     state = london.states.get(LAST_MONTH)
 
     assert float(state.state) == pytest.approx(_kwh(started_between(records, *MARCH)))
+
+
+# -- Indra's monthly report -----------------------------------------------------------
+
+REPORT_THIS_MONTH = "sensor.indra_smart_pro_report_energy_this_month"
+REPORT_LAST_MONTH = "sensor.indra_smart_pro_report_energy_last_month"
+REPORTED_KWH = {(2026, 3): 120.5, (2026, 2): 411.49}
+
+
+def _monthly_report(year: int, month: int, reported=REPORTED_KWH) -> dict:
+    return {"yearMonth": f"{year}-{month:02d}", "totals": {"energyKwh": reported[year, month]}}
+
+
+@pytest.fixture
+async def reported(london, config_entry, records):
+    with mock_api(
+        **FakeIndex(records).overrides(),
+        get_monthly_report={"side_effect": _monthly_report},
+    ) as mocks:
+        config_entry.add_to_hass(london)
+        assert await london.config_entries.async_setup(config_entry.entry_id)
+        await london.async_block_till_done()
+        yield mocks
+
+
+async def _refresh_history(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    freezer.tick(HISTORY_SCAN_INTERVAL)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+
+async def test_report_energy_sensors_show_indras_monthly_report(london, reported) -> None:
+    assert (
+        float(london.states.get(REPORT_THIS_MONTH).state),
+        float(london.states.get(REPORT_LAST_MONTH).state),
+    ) == (120.5, 411.49)
+
+
+async def test_report_energy_sensors_say_they_count_by_delivery_day(
+    london, reported
+) -> None:
+    attributes = london.states.get(REPORT_LAST_MONTH).attributes
+
+    assert attributes["counts_energy_by"] == "delivery_day"
+
+
+async def test_report_energy_this_month_resets_at_the_start_of_the_local_month(
+    london, reported
+) -> None:
+    attributes = london.states.get(REPORT_THIS_MONTH).attributes
+
+    assert (attributes["state_class"], attributes["last_reset"]) == (
+        "total",
+        dt_util.start_of_local_day(date(2026, 3, 1)).isoformat(),
+    )
+
+
+async def test_a_missing_monthly_report_shows_as_unknown(london, loaded) -> None:
+    assert london.states.get(REPORT_THIS_MONTH).state == STATE_UNKNOWN
+
+
+async def test_report_energy_is_refreshed_with_the_history(
+    london, reported, freezer: FrozenDateTimeFactory
+) -> None:
+    later = {**REPORTED_KWH, (2026, 3): 130.0}
+    reported["get_monthly_report"].side_effect = lambda y, m: _monthly_report(y, m, later)
+
+    await _refresh_history(london, freezer)
+
+    assert float(london.states.get(REPORT_THIS_MONTH).state) == 130.0
+
+
+async def test_report_energy_sensors_have_stable_unique_ids(london, reported) -> None:
+    registry = er.async_get(london)
+
+    unique_ids = {
+        registry.async_get(entity_id).unique_id
+        for entity_id in (REPORT_THIS_MONTH, REPORT_LAST_MONTH)
+    }
+
+    assert unique_ids == {
+        f"{fixtures.DEVICE_UID}_report_energy_this_month",
+        f"{fixtures.DEVICE_UID}_report_energy_last_month",
+    }
+
+
+SECOND_CHARGER = {**fixtures.DEVICES[0], "deviceUID": "11111111-2222-4333-8444-666666666666"}
+
+
+@pytest.mark.parametrize(
+    ("devices", "expected"),
+    [
+        ([*fixtures.DEVICES, SECOND_CHARGER], [f"{fixtures.DEVICE_UID}_report_energy_this_month"]),
+        ([], []),
+    ],
+    ids=["two-chargers", "no-chargers"],
+)
+async def test_the_account_wide_report_is_shown_once_on_the_first_charger(
+    london, config_entry, records, devices, expected
+) -> None:
+    with mock_api(**FakeIndex(records).overrides(), get_devices={"return_value": devices}):
+        config_entry.add_to_hass(london)
+        assert await london.config_entries.async_setup(config_entry.entry_id)
+        await london.async_block_till_done()
+
+    unique_ids = [
+        entry.unique_id
+        for entry in er.async_entries_for_config_entry(er.async_get(london), config_entry.entry_id)
+        if entry.unique_id.endswith("_report_energy_this_month")
+    ]
+    assert unique_ids == expected
+
+
+async def test_a_malformed_monthly_report_makes_the_sensors_unavailable(
+    london, reported, freezer: FrozenDateTimeFactory
+) -> None:
+    reported["get_monthly_report"].side_effect = lambda y, m: {"totals": "garbled"}
+
+    await _refresh_history(london, freezer)
+
+    assert london.states.get(REPORT_THIS_MONTH).state == STATE_UNAVAILABLE

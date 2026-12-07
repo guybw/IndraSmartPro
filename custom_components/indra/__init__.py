@@ -93,7 +93,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: IndraConfigEntry) -> boo
     reports = EnergyReports(
         hass, api, Store(hass, REPORTS_STORAGE_VERSION, REPORTS_STORAGE_KEY)
     )
-    history_coordinator = IndraHistoryCoordinator(hass, entry, history)
+    history_coordinator = IndraHistoryCoordinator(hass, entry, history, reports)
     # The monthly totals are extras, and reading them takes one call per
     # session, so setup does not wait: those sensors stay unavailable until
     # the first read finishes, or until it succeeds after a failure.

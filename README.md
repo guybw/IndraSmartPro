@@ -40,6 +40,7 @@ This integration brings your Indra charger into Home Assistant for local monitor
 - **Charging Schedule** - Active schedule name with start/end times, days, and target as attributes
 - **Energy this month**: kWh charged in sessions that started this calendar month (Home Assistant's time zone). Resets on the 1st, so it works as a monthly total in statistics. Attributes: `session_count`, `energy_kwh_by_charge_owner`.
 - **Energy last month**: the same total for the previous calendar month.
+- **Report energy this month** and **Report energy last month**: the account's total from Indra's monthly report. The report counts energy on the day it was delivered, so a session that runs past midnight on the last day of a month is split between the two months; the attribute `counts_energy_by: delivery_day` says so. These figures differ from the session-based ones above whenever a session crosses a month boundary. They cover the whole account, so with more than one charger they appear on the first charger only. Unknown if Indra has no report for the month.
 
 ### Binary Sensors
 - **Charging** - Whether the charger is actively charging
@@ -163,7 +164,7 @@ response_variable: february
 
 A session belongs to the day and month it started, and its energy is counted whole. Indra reports each session's total, not how much was charged on each day, so a session that runs past midnight or into the next month is not split.
 
-Monthly totals and this action read Indra's session history. Finished sessions are stored locally and not downloaded again. The monthly sensors update every 30 minutes.
+Monthly totals and this action read Indra's session history. Finished sessions are stored locally and not downloaded again. The monthly sensors, including the report ones, update every 30 minutes.
 
 ### `indra.import_statistics`
 

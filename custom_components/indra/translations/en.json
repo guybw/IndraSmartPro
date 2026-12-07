@@ -91,6 +91,28 @@
       },
       "energy_last_month": {
         "name": "Energy last month"
+      },
+      "report_energy_this_month": {
+        "name": "Report energy this month",
+        "state_attributes": {
+          "counts_energy_by": {
+            "name": "Counts energy by",
+            "state": {
+              "delivery_day": "Day the energy was delivered"
+            }
+          }
+        }
+      },
+      "report_energy_last_month": {
+        "name": "Report energy last month",
+        "state_attributes": {
+          "counts_energy_by": {
+            "name": "Counts energy by",
+            "state": {
+              "delivery_day": "Day the energy was delivered"
+            }
+          }
+        }
       }
     },
     "binary_sensor": {

@@ -6,7 +6,7 @@ from homeassistant.helpers import entity_platform
 
 from custom_components.indra import binary_sensor, sensor, switch
 from custom_components.indra.entity import IndraEntity
-from custom_components.indra.sensor import IndraMonthlyEnergySensor
+from custom_components.indra.sensor import IndraMonthSensor
 
 from .conftest import mock_api
 
@@ -32,9 +32,9 @@ async def test_every_entity_shares_the_indra_base(hass: HomeAssistant, config_en
         ]
 
     assert entities
-    # The monthly energy sensors follow the history coordinator rather than
+    # The monthly sensors follow the history coordinator rather than
     # the charger's, so they cannot share IndraEntity's coordinator type.
     assert all(
-        isinstance(entity, IndraEntity | IndraMonthlyEnergySensor) for entity in entities
+        isinstance(entity, IndraEntity | IndraMonthSensor) for entity in entities
     )
     assert all(entity.has_entity_name for entity in entities)

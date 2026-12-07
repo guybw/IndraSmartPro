@@ -1,10 +1,13 @@
 """Monthly charging totals, read from Indra's session history.
 
-Totals are summed from the sessions themselves rather than taken from
-/api/reports/monthly, whose figures have not been checked against them.
-A session counts towards the month it started in (Home Assistant's local
-time), the way the Indra app files it, and always whole: some sessions run
-for days or months, so their energy is never spread over their duration.
+Totals are summed from the sessions themselves. A session counts towards
+the month it started in (Home Assistant's local time), the way the Indra
+app files it, and always whole: some sessions run for days or months, so
+their energy is never spread over their duration.
+
+The figures from /api/reports/monthly are read alongside and kept apart.
+They count energy on the day it was delivered, so they differ from the
+session totals whenever a session crosses a month boundary.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from homeassistant.util import dt as dt_util
 from .api import IndraApiError
 from .const import DOMAIN
 from .coordinator import MALFORMED_RESPONSE_ERRORS
+from .reports import EnergyReports
 from .sessions import ChargingSession, SessionHistory
 
 _LOGGER = logging.getLogger(__name__)
@@ -67,11 +71,14 @@ class EnergySummary:
 
 @dataclass(frozen=True)
 class MonthlyHistory:
-    """The sessions of the current and previous local month."""
+    """The sessions and report energy of the current and previous local month."""
 
     this_month_start: date
     this_month: tuple[ChargingSession, ...]
     last_month: tuple[ChargingSession, ...]
+    # Account-wide kWh from /api/reports/monthly; None where Indra has no report.
+    this_month_report_kwh: float | None = None
+    last_month_report_kwh: float | None = None
 
     def this_month_summary(self, device_uid: str) -> EnergySummary:
         """Totals for one charger's sessions started this month."""
@@ -99,9 +106,13 @@ class IndraHistoryCoordinator(DataUpdateCoordinator[MonthlyHistory]):
     """Polls the session history for this month and last month."""
 
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry, history: SessionHistory
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        history: SessionHistory,
+        reports: EnergyReports,
     ) -> None:
-        """Read sessions from ``history`` every HISTORY_SCAN_INTERVAL."""
+        """Read ``history`` and ``reports`` every HISTORY_SCAN_INTERVAL."""
         super().__init__(
             hass,
             _LOGGER,
@@ -110,15 +121,14 @@ class IndraHistoryCoordinator(DataUpdateCoordinator[MonthlyHistory]):
             update_interval=HISTORY_SCAN_INTERVAL,
         )
         self._history = history
+        self._reports = reports
 
     async def _async_update_data(self) -> MonthlyHistory:
-        """Fetch the sessions started since the first of last month."""
-        today = dt_util.now().date()
-        last_month_start, this_month_start = month_starts(today)
+        """Fetch last month's and this month's sessions and monthly reports."""
         # Login failures are left to the charger coordinator, which refreshes
         # the token or starts reauth; here they only make the totals stale.
         try:
-            sessions = await self._history.async_get_sessions(last_month_start, today)
+            return await self._async_read_months(dt_util.now().date())
         except IndraApiError as err:
             raise UpdateFailed(
                 translation_domain=DOMAIN,
@@ -132,8 +142,14 @@ class IndraHistoryCoordinator(DataUpdateCoordinator[MonthlyHistory]):
                 translation_key="history_poll_malformed",
                 translation_placeholders={"error_type": type(err).__name__},
             ) from err
+
+    async def _async_read_months(self, today: date) -> MonthlyHistory:
+        last_month_start, this_month_start = month_starts(today)
+        sessions = await self._history.async_get_sessions(last_month_start, today)
         return MonthlyHistory(
             this_month_start=this_month_start,
             this_month=tuple(s for s in sessions if s.local_start_date() >= this_month_start),
             last_month=tuple(s for s in sessions if s.local_start_date() < this_month_start),
+            this_month_report_kwh=await self._reports.async_monthly_energy(this_month_start),
+            last_month_report_kwh=await self._reports.async_monthly_energy(last_month_start),
         )

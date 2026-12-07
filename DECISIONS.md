@@ -2,7 +2,23 @@
 
 Decisions that must not be unknowingly regressed. Newest first.
 
-## 2026-12-07: statistics import totals follow `/api/reports/daily`
+## 2026-12-07: monthly report sensors sit beside the session ones
+
+**Both monthly figures are shown, as separate sensors.** "Energy this/last month" stay
+sums of sessions by local start date (the app's list of charges). "Report energy this/last
+month" are `totals.energyKwh` from `/api/reports/monthly`, which counts energy by delivery
+day (Feb 2026: 411.49 kWh against 357.6 kWh by start date). Neither is "fixed" to the
+other; the report sensors carry `counts_energy_by: delivery_day` so the difference is
+visible in the UI.
+
+- The history coordinator reads both reports on its 30-minute poll. A report failure or a
+  malformed report fails the whole update, so all four monthly sensors go unavailable
+  together, as they already did for a session failure. A missing report (404/204) is
+  `None`, shown as unknown.
+- The report is account-wide, so the pair is created on the first charger only, not per
+  charger: a copy per charger would invite adding the copies together.
+- Not cached: two calls per poll, and the current month changes.
+
 
 **Each local day's imported hours add up to that day's daily report.** The session
 attribution (start hour, or per-session telemetry) still decides the shape inside a day;
