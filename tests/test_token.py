@@ -13,7 +13,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from custom_components.indra.api import IndraApi, IndraApiError, IndraAuthError
-from custom_components.indra.const import CONF_JWT_TOKEN
+from custom_components.indra.const import (
+    CONF_JWT_TOKEN,
+    TOKEN_REFRESH_BEFORE,
+    TOKEN_REFRESH_RETRY,
+)
 
 from .conftest import mock_api
 
@@ -132,3 +136,23 @@ async def test_refresh_after_auth_error_is_saved(hass: HomeAssistant, config_ent
         await coordinator.async_refresh()
         assert coordinator.last_update_success
         assert config_entry.data[CONF_JWT_TOKEN] == new
+
+
+async def test_token_exactly_the_refresh_margin_from_expiry_is_refreshed(
+    hass: HomeAssistant, config_entry, freezer: FrozenDateTimeFactory
+) -> None:
+    # Whole seconds, so the token's integer "exp" is exactly the margin away.
+    freezer.move_to("2026-12-01T12:00:00+00:00")
+    with mock_api(refresh_token=refresh_to(make_jwt(timedelta(days=30)))) as mocks:
+        await _setup(hass, config_entry, make_jwt(TOKEN_REFRESH_BEFORE))
+    mocks["refresh_token"].assert_called_once()
+
+
+async def test_failed_refresh_is_retried_exactly_one_retry_interval_later(
+    hass: HomeAssistant, config_entry, freezer: FrozenDateTimeFactory
+) -> None:
+    with mock_api(refresh_token={"side_effect": IndraApiError("timed out")}) as mocks:
+        await _setup(hass, config_entry, make_jwt(timedelta(days=3)))
+        freezer.tick(TOKEN_REFRESH_RETRY)
+        await config_entry.runtime_data.coordinator.async_refresh()
+    assert mocks["refresh_token"].call_count == 2

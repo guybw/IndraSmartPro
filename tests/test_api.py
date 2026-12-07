@@ -4,8 +4,11 @@ These use real HTTP over 127.0.0.1 (no mocked `requests`), so they show
 how the client behaves when the API is slow, down, or returns errors.
 """
 
+import base64
+import json
 import socket
 import time
+from datetime import UTC, datetime
 
 import pytest
 
@@ -128,6 +131,75 @@ def test_a_command_rejected_with_401_is_an_auth_error(stub):
     stub.routes[("PUT", "/lock/d1")] = (401, {})
     with pytest.raises(IndraAuthError):
         _api().lock_charger("d1")
+
+
+@pytest.mark.parametrize(
+    ("command", "method", "path", "status"),
+    [
+        ("start_boost", "POST", "/api/command/boost/start/d1", 200),
+        ("start_boost", "POST", "/api/command/boost/start/d1", 202),
+        ("stop_boost", "POST", "/api/command/boost/stop/d1", 200),
+        ("stop_boost", "POST", "/api/command/boost/stop/d1", 202),
+        ("enable_solar", "PUT", "/api/devices/d1/solar/enable", 200),
+        ("disable_solar", "PUT", "/api/devices/d1/solar/disable", 200),
+        ("lock_charger", "PUT", "/lock/d1", 200),
+        ("unlock_charger", "PUT", "/unlock/d1", 200),
+    ],
+)
+def test_each_charger_command_is_accepted_on_its_success_statuses(
+    stub, command, method, path, status
+):
+    stub.routes[(method, path)] = (status, {})
+
+    assert getattr(_api(), command)("d1") is True
+    assert [(m, p) for m, p, _ in stub.calls] == [(method, path)]
+
+
+@pytest.mark.parametrize(
+    ("call", "path", "body"),
+    [
+        (lambda api: api.get_telemetry("loc1"), "/api/v1/installations/loc1/telemetry/latest", {"gridPower": 1}),
+        (lambda api: api.get_solar_status("d1"), "/api/devices/d1/solar", {"useSolar": True}),
+        (lambda api: api.get_schedules(), "/api/schedules", [{"name": "Weeknights"}]),
+    ],
+    ids=["site-telemetry", "solar", "schedules"],
+)
+def test_soft_getters_return_the_body_on_success(stub, call, path, body):
+    stub.routes[("GET", path)] = (200, body)
+
+    assert call(_api()) == body
+
+
+# Indra's tokens are far longer; anything 50 characters or shorter is an
+# error message or placeholder, not a token.
+TOKEN_FLOOR = 50
+
+
+@pytest.mark.parametrize(("length", "accepted"), [(TOKEN_FLOOR, False), (TOKEN_FLOOR + 1, True)])
+def test_a_token_must_be_longer_than_the_floor(stub, length, accepted):
+    token = "k" * length
+    stub.routes[("GET", "/api/user/token/user@example.com/mk/h/1")] = (200, f'"{token}"')
+    stub.routes[("GET", "/api/authorize/refresh")] = (200, f'"{token}"')
+    api = IndraApi("user@example.com", mobile_key="mk")
+
+    assert (api.get_token("h") == token, api.refresh_token()) == (accepted, accepted)
+
+
+def test_only_quotes_are_stripped_from_a_magic_link_hash(stub):
+    stub.routes[("GET", "/api/user/check/user@example.com/mk/1")] = (200, '"XabcX"')
+
+    assert IndraApi("user@example.com", mobile_key="mk").request_magic_link() == "XabcX"
+
+
+@pytest.mark.parametrize("padding", range(4))
+def test_token_expiry_reads_payloads_of_every_length(padding):
+    """Base64 payloads need 0-2 "=" restored; each length needs a different count."""
+    exp = 1_800_000_000
+    claims = {"exp": exp, "pad": "x" * padding}
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    api = IndraApi("user@example.com", jwt_token=f"header.{payload}.signature")
+
+    assert api.token_expiry() == datetime.fromtimestamp(exp, tz=UTC)
 
 
 def test_auth_flow(stub):

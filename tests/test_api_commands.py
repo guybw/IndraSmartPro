@@ -130,6 +130,14 @@ def test_charge_and_discharge_send_the_limit_as_limit_amps(server, mode):
     assert _sent(server) == [("POST", path, {"limitAmps": 16.0})]
 
 
+def test_a_limit_under_one_amp_is_still_a_positive_limit(server):
+    path = f"{SESSION_PREFIX}/interrupt/charge"
+    server.routes[("POST", path)] = (200, {})
+
+    assert _api().interrupt_transaction(SESSION_UID, "charge", limit=0.5) is True
+    assert _sent(server) == [("POST", path, {"limitAmps": 0.5})]
+
+
 def test_interrupt_sends_a_json_content_type(server):
     seen = {}
 

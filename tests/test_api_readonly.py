@@ -3,7 +3,7 @@
 Real HTTP against the local stub server in conftest.py; no live API.
 """
 
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 
 import pytest
 
@@ -58,6 +58,30 @@ def test_read_endpoints_return_the_parsed_body(stub, call, path, body):
 
     assert call(_api()) == body
     assert stub.calls == [("GET", path, f"Bearer {TOKEN}")]
+
+
+# The name each read gives itself in error messages, in READS order. Error
+# text names the endpoint rather than the URL, which can carry the email.
+READ_NAMES = [
+    "accounts", "permissions", "connection_method", "mobiles", "notification_settings",
+    "available_notification_settings", "notification_schedule", "vehicles",
+    "account_integrations", "account_integration", "rewards", "reward_activity", "apps",
+    "device_schedules", "feed", "firmware", "installation", "installation_options",
+    "v2h_active_schedule", "v2h_presets", "mina", "mina_device", "paua", "paua_device",
+    "rightcharge_device", "tmc", "tmc_device",
+]
+
+
+@pytest.mark.parametrize(
+    ("call", "path", "name"),
+    [(call, path, name) for (call, path, _), name in zip(READS, READ_NAMES, strict=True)],
+)
+def test_a_failed_read_names_its_endpoint(stub, call, path, name):
+    stub.routes[("GET", path)] = (500, {})
+
+    with pytest.raises(IndraApiError) as err:
+        call(_api())
+    assert str(err.value) == f"GET {name} returned HTTP 500"
 
 
 LIST_READS = [
@@ -132,19 +156,30 @@ def test_telemetry_range_with_no_samples_is_an_empty_list(stub):
     assert _api().get_device_telemetry_range(DEVICE, start, start) == []
 
 
+class _ZoneWithoutOffset(tzinfo):
+    """A zone that is set but cannot say its offset, which is as good as naive."""
+
+    def utcoffset(self, moment):
+        return None
+
+
+NAIVE = "telemetry times must be timezone-aware"
+
+
 @pytest.mark.parametrize(
-    ("start", "end"),
+    ("start", "end", "message"),
     [
-        (datetime(2026, 7, 1), datetime(2026, 7, 2, tzinfo=UTC)),
-        (datetime(2026, 7, 1, tzinfo=UTC), datetime(2026, 7, 2)),
-        (datetime(2026, 7, 2, tzinfo=UTC), datetime(2026, 7, 1, tzinfo=UTC)),
+        (datetime(2026, 7, 1), datetime(2026, 7, 2, tzinfo=UTC), NAIVE),
+        (datetime(2026, 7, 1, tzinfo=UTC), datetime(2026, 7, 2), NAIVE),
+        (datetime(2026, 7, 1, tzinfo=_ZoneWithoutOffset()), datetime(2026, 7, 2, tzinfo=UTC), NAIVE),
+        (datetime(2026, 7, 2, tzinfo=UTC), datetime(2026, 7, 1, tzinfo=UTC), "start must not be after end"),
     ],
-    ids=["naive start", "naive end", "start after end"],
+    ids=["naive start", "naive end", "zone without offset", "start after end"],
 )
-def test_telemetry_range_refuses_naive_or_reversed_times(stub, start, end):
-    with pytest.raises(ValueError):
+def test_telemetry_range_refuses_naive_or_reversed_times(stub, start, end, message):
+    with pytest.raises(ValueError) as err:
         _api().get_device_telemetry_range(DEVICE, start, end)
-    assert stub.calls == []
+    assert (str(err.value), stub.calls) == (message, [])
 
 
 def test_telemetry_range_refuses_a_device_id_that_is_not_a_uuid(stub):

@@ -18,6 +18,7 @@ from custom_components.indra.const import (
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     MAX_SCAN_INTERVAL,
+    MIN_SCAN_INTERVAL,
 )
 
 from . import fixtures
@@ -113,6 +114,37 @@ async def test_account_already_configured_aborts(hass: HomeAssistant, config_ent
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
     mocks["request_magic_link"].assert_not_called()
+
+
+async def test_the_email_form_asks_only_for_the_email(hass: HomeAssistant) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    fields = [str(key) for key in result["data_schema"].schema]
+    assert (fields, result["errors"]) == (["email"], {})
+
+
+async def test_the_login_is_saved_with_the_key_and_email_the_link_was_sent_for(
+    hass: HomeAssistant,
+) -> None:
+    sent_for = []
+
+    def request(api: IndraApi) -> str:
+        sent_for.append((api.email, api.mobile_key))
+        return "hash"
+
+    with (
+        login(request_magic_link={"autospec": True, "side_effect": request}) as mocks,
+        mock_api(),
+        setup_skipped(),
+    ):
+        result = await _submit_email(hass)
+        assert result["description_placeholders"] == {"email": fixtures.EMAIL}
+        result = await _press_submit(hass, result)
+
+    assert sent_for == [(fixtures.EMAIL, result["data"][CONF_MOBILE_KEY])]
+    mocks["get_token"].assert_called_with("hash")
 
 
 # -- waiting for the magic link to be clicked ----------------------------------
@@ -216,7 +248,7 @@ async def test_reauth_flow_updates_token_and_reloads(
     old_key = config_entry.data[CONF_MOBILE_KEY]
     with login(), mock_api():
         result = await config_entry.start_reauth_flow(hass)
-        assert result["step_id"] == "reauth_confirm"
+        assert (result["step_id"], result["errors"]) == ("reauth_confirm", {})
         assert result["description_placeholders"]["email"] == fixtures.EMAIL
         result = await _press_submit(hass, result)
         assert result["step_id"] == "verify"
@@ -277,3 +309,36 @@ async def test_options_reject_an_interval_out_of_range(
         await hass.config_entries.options.async_configure(
             result["flow_id"], {CONF_SCAN_INTERVAL: MAX_SCAN_INTERVAL + 1}
         )
+
+
+async def test_options_form_starts_at_the_configured_interval(
+    hass: HomeAssistant, config_entry
+) -> None:
+    config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(config_entry, options={CONF_SCAN_INTERVAL: 120})
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    default = next(
+        key.default() for key in result["data_schema"].schema if key == CONF_SCAN_INTERVAL
+    )
+    assert default == 120
+
+
+async def test_options_reject_an_interval_below_the_minimum(
+    hass: HomeAssistant, config_entry
+) -> None:
+    config_entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    with pytest.raises(InvalidData):
+        await hass.config_entries.options.async_configure(
+            result["flow_id"], {CONF_SCAN_INTERVAL: MIN_SCAN_INTERVAL - 1}
+        )
+
+
+async def test_options_store_the_interval_as_whole_seconds(
+    hass: HomeAssistant, config_entry
+) -> None:
+    config_entry.add_to_hass(hass)
+    with setup_skipped():
+        result = await hass.config_entries.options.async_init(config_entry.entry_id)
+        await hass.config_entries.options.async_configure(result["flow_id"], {CONF_SCAN_INTERVAL: "45"})
+    assert config_entry.options[CONF_SCAN_INTERVAL] == 45
