@@ -175,7 +175,7 @@ Imports your finished charging sessions into Home Assistant's long-term statisti
 
 | Field | Required | Description |
 |---|---|---|
-| `start_date` | no | First day to import. By default the import covers the last 36 calendar months, this one included, but never before 1 January 2024. |
+| `start_date` | no | First day to import. By default the import starts on 21 October 2013, when Indra was founded, so it covers the charger's whole history. That reads one index per month since then, so the first import takes longer. |
 | `config_entry_id` | only with more than one Indra account | Which Indra account to use. |
 
 ```yaml

@@ -28,13 +28,10 @@ from custom_components.indra.api import IndraApiError, IndraAuthError
 from custom_components.indra.const import DOMAIN
 from custom_components.indra.sessions import ChargingSession
 from custom_components.indra.statistics import (
-    EARLIEST_START_DATE,
-    MAX_IMPORT_MONTHS,
     SERVICE_IMPORT_STATISTICS,
     STATISTIC_NAME,
     async_register_statistics_services,
     cumulative_rows,
-    default_start_date,
     hourly_energy,
     scale_to_daily_reports,
     statistic_id_for,
@@ -242,18 +239,6 @@ def test_every_charger_on_a_reported_day_is_scaled_by_the_same_factor() -> None:
 
 def test_report_only_days_are_left_out_without_a_single_charger() -> None:
     assert scale_to_daily_reports({}, {date(2026, 12, 1): 8.0}, charger_uid=None) == {}
-
-
-@pytest.mark.parametrize(
-    ("today", "expected"),
-    [
-        (date(2026, 12, 6), EARLIEST_START_DATE),
-        (date(2028, 6, 15), date(2025, 7, 1)),
-    ],
-)
-def test_default_start_date_looks_back_at_most_max_import_months(today, expected) -> None:
-    assert MAX_IMPORT_MONTHS == 36
-    assert default_start_date(today) == expected
 
 
 # -- the import_statistics action -------------------------------------------------
@@ -551,7 +536,7 @@ async def test_a_start_date_of_today_is_allowed(london, config_entry) -> None:
     assert [row["sum"] for row in await _rows(london)] == [3]
 
 
-async def test_the_default_start_reads_the_index_back_to_the_earliest_month(
+async def test_without_a_start_date_the_import_reads_back_to_indras_founding(
     london, config_entry
 ) -> None:
     api = FakeHistoryApi([])
@@ -562,9 +547,9 @@ async def test_the_default_start_reads_the_index_back_to_the_earliest_month(
         await _import(london)
 
     months = [call.args for call in mocks["get_transaction_index"].call_args_list]
-    # 2024-01-01 is the floor; sessions from the month before it may still
-    # have drawn power inside the window.
-    assert (months[0], months[-1]) == ((2023, 11), (2026, 12))
+    # Indra was incorporated on 2013-10-21; less the 31-day session lookback
+    # and the 1-day index margin, the first index read is September 2013.
+    assert (months[0], months[-1]) == ((2013, 9), (2026, 12))
     assert await _rows(london) == []
 
 
@@ -849,18 +834,16 @@ def test_the_statistic_id_is_lowercase_whatever_case_indra_sends() -> None:
     )
 
 
-async def test_a_start_date_before_indras_history_reads_from_the_earliest_date(
-    london, config_entry
-) -> None:
-    """2000-01-01 must not walk 300 empty months of the index."""
+async def test_an_explicit_start_date_before_2024_is_read_as_given(london, config_entry) -> None:
+    """Nothing shows Indra keeps no history before 2024, so an asked-for date is honoured."""
     fake = FakeHistoryApi([])
     with mock_api(**fake.overrides()) as mocks:
         await _setup(london, config_entry)
-        await _import(london, start_date="2000-01-01")
+        await _import(london, start_date="2023-03-01")
 
     months = {call.args[:2] for call in mocks["get_transaction_index"].call_args_list}
-    # 2024-01-01, less the 31-day session lookback and the 1-day index margin.
-    assert min(months) == (2023, 11)
+    # 2023-03-01, less the 31-day session lookback and the 1-day index margin.
+    assert min(months) == (2023, 1)
 
 
 async def test_a_rejected_token_is_renewed_and_the_import_retried(london, config_entry) -> None:

@@ -5,7 +5,7 @@ Decisions that must not be unknowingly regressed. Newest first.
 ## 2026-12-07: fixes from the review of layers 03-07
 
 A cloud review of layers 03-07 raised 8 findings. All 8 were still present at layer 15 (checked by
-reading the code). Anthony approved fixing 1-5 on 2026-12-07. Each fix has a test that failed first.
+reading the code). Anthony approved fixing 1-5 on 2026-12-07, then changed 4 the same day (below). Each fix has a test that failed first.
 
 1. **An in-progress session no longer hides the rest of the range.** If a record fails to parse
    and its `end` is null, `SessionHistory._async_fetch` logs it at debug level and skips it. Before
@@ -20,8 +20,15 @@ reading the code). Anthony approved fixing 1-5 on 2026-12-07. Each fix has a tes
    `indra_daily_reports.<entry id>`. Setup deletes the old shared `indra_sessions` and
    `indra_daily_reports` files. They are caches, so the first read after upgrading downloads the
    history again (one call per session).
-4. **`import_statistics` uses 2024-01-01 (`EARLIEST_START_DATE`) when given an earlier start
-   date**, so an import from 2000-01-01 no longer reads 300 empty months of the index.
+4. **Not fixed as asked; the default changed instead.** The review asked for an explicit
+   `start_date` to be clamped to 2024-01-01, the floor of the default window. That floor came from
+   a code comment ("history does not go back further than this") with no measurement behind it;
+   the recorded account's earliest session is 2024-08. A clamp would silently drop older history,
+   and so did the default window for any charger older than 36 months. Anthony, 2026-12-07:
+   "set the default to when indra company first started". An import without a start date now
+   reads from 2013-10-21, Indra Renewable Technologies Ltd's incorporation date (Companies House
+   08740976). An explicit start date is used as given. Cost: the default import reads about 160
+   monthly indexes instead of 37, on every run; indexes are not cached, only session records.
 5. **Statistic ids are lowercase whatever case Indra sends uids in.** Home Assistant rejects
    uppercase ids. On the live install, 1 of 1 `indra:` statistic id was already lowercase
    (2026-12-07, websocket `recorder/list_statistic_ids`, 263 ids in all), so it keeps its id.

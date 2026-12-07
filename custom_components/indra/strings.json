@@ -187,7 +187,7 @@
       "fields": {
         "start_date": {
           "name": "Start date",
-          "description": "First day to import. Defaults to the start of the month 35 months ago, but never earlier than 1 January 2024."
+          "description": "First day to import. Defaults to 21 October 2013, when Indra was founded, so the whole history is imported."
         },
         "config_entry_id": {
           "name": "Indra account",

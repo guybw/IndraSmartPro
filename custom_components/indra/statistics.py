@@ -67,11 +67,10 @@ ATTR_CONFIG_ENTRY_ID = "config_entry_id"
 STATISTIC_NAME = "Indra charging energy"
 ENERGY_UNIT_CLASS = "energy"
 
-# Indra Smart PRO history does not go back further than this.
-EARLIEST_START_DATE = date(2024, 1, 1)
-# Without a start date, look back this many calendar months, this one included.
-MAX_IMPORT_MONTHS = 36
-MONTHS_PER_YEAR = 12
+# An import without a start date reads from the day Indra Renewable
+# Technologies Ltd was incorporated (Companies House 08740976), so it covers
+# any charger's whole history. No limit on Indra's retention is known.
+INDRA_FOUNDED = date(2013, 10, 21)
 
 # How long before the import window a session may have started and still
 # draw power inside it. No session's telemetry has been seen with data yet,
@@ -107,14 +106,6 @@ def statistic_metadata(device_uid: str) -> StatisticMetaData:
         unit_class=ENERGY_UNIT_CLASS,
         unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
     )
-
-
-def default_start_date(today: date) -> date:
-    """First day of the oldest month an import without a start date covers."""
-    months_back = MAX_IMPORT_MONTHS - 1
-    month_index = today.year * MONTHS_PER_YEAR + today.month - 1 - months_back
-    oldest = date(month_index // MONTHS_PER_YEAR, month_index % MONTHS_PER_YEAR + 1, 1)
-    return max(oldest, EARLIEST_START_DATE)
 
 
 def _floor_to_hour(moment: datetime) -> datetime:
@@ -366,12 +357,9 @@ async def _async_handle_import(call: ServiceCall) -> None:
     hass = call.hass
     entry = loaded_indra_entry(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
     today = dt_util.now().date()
-    start_date = call.data.get(ATTR_START_DATE) or default_start_date(today)
+    start_date = call.data.get(ATTR_START_DATE) or INDRA_FOUNDED
     if start_date > today:
         raise _validation_error("import_start_in_future")
-    # Indra keeps no history before EARLIEST_START_DATE; reading from earlier
-    # would only walk empty months of the index.
-    start_date = max(start_date, EARLIEST_START_DATE)
     try:
         # A whole import is safe to repeat: it rewrites the same rows.
         await async_run_with_token_refresh(
