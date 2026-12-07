@@ -323,11 +323,12 @@ SECOND_CHARGER = {**fixtures.DEVICES[0], "deviceUID": "11111111-2222-4333-8444-6
     ("devices", "expected"),
     [
         ([*fixtures.DEVICES, SECOND_CHARGER], [f"{fixtures.DEVICE_UID}_report_energy_this_month"]),
+        ([SECOND_CHARGER, *fixtures.DEVICES], [f"{fixtures.DEVICE_UID}_report_energy_this_month"]),
         ([], []),
     ],
-    ids=["two-chargers", "no-chargers"],
+    ids=["two-chargers", "two-chargers-listed-the-other-way", "no-chargers"],
 )
-async def test_the_account_wide_report_is_shown_once_on_the_first_charger(
+async def test_the_account_wide_report_is_shown_once_whatever_order_indra_lists_chargers(
     london, config_entry, records, devices, expected
 ) -> None:
     with mock_api(**FakeIndex(records).overrides(), get_devices={"return_value": devices}):

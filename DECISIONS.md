@@ -16,8 +16,11 @@ visible in the UI.
   session totals were read without error, and the report must not take them down. A
   session failure still makes all four unavailable. A missing report (404/204) is `None`,
   shown as unknown.
-- The report is account-wide, so the pair is created on the first charger only, not per
-  charger: a copy per charger would invite adding the copies together.
+- The report is account-wide, so the pair is created on one charger only, not per
+  charger: a copy per charger would invite adding the copies together. It is the charger
+  with the lowest uid, not the first in `/api/devices`, so a change in Indra's order does
+  not create new entities and orphan the old ones' statistics. Adding a charger with a
+  lower uid would still move them; not handled.
 - Not cached: two calls per poll, and the current month changes.
 
 ## 2026-12-07: statistics import totals follow `/api/reports/daily`

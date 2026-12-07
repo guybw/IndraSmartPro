@@ -94,15 +94,18 @@ async def async_setup_entry(
 def _report_sensors(
     history_coordinator: IndraHistoryCoordinator, data: dict[str, Any]
 ) -> list[SensorEntity]:
-    """Monthly report sensors, on the first charger only.
+    """Monthly report sensors, on one charger only.
 
     The report covers the whole account; one copy per charger would show
-    the same figure several times and invite adding them up.
+    the same figure several times and invite adding them up. The charger
+    with the lowest uid carries them, not the first Indra lists, so their
+    unique ids (and long-term statistics) survive a change in that order.
     """
     devices = data.get("devices", {})
     if not devices:
         return []
-    device_uid, device_data = next(iter(devices.items()))
+    device_uid = min(devices)
+    device_data = devices[device_uid]
     return [
         IndraMonthlyReportSensor(
             history_coordinator, device_uid, device_data.get("device_info", {}), description
