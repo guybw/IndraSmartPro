@@ -278,3 +278,17 @@ async def test_plugging_in_without_a_meter_reading_then_unplugging_keeps_polling
             outcomes.append(coordinator.last_update_success)
 
     assert outcomes == [True, True]
+
+
+async def test_unplugging_stores_the_cable_as_disconnected(
+    hass: HomeAssistant, config_entry, hass_storage
+) -> None:
+    with mock_api(fixtures.SCENARIOS["charging"]) as mocks:
+        await _setup(hass, config_entry)
+        mocks["get_device_properties"].side_effect = lambda uid: _properties("unplugged")
+        await config_entry.runtime_data.coordinator.async_refresh()
+
+    assert hass_storage[BASELINES_KEY]["data"] == {
+        "baselines": {},
+        "cable_connected": {fixtures.DEVICE_UID: False},
+    }
