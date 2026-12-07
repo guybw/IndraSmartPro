@@ -89,16 +89,57 @@ def test_markdown_lists_counts_and_every_gap():
 
 def test_committed_coverage_doc_is_current():
     """docs/coverage.md must be regenerated whenever api.py or the swagger changes."""
+    assert (ROOT / "docs" / "coverage.md").read_text() == cov.generate()
+
+
+EXCLUDED = {("DELETE", "/api/schedules/{id}"): "account write"}
+
+
+def test_excluded_operations_show_their_reason_instead_of_no():
+    rows = cov.build_rows(SWAGGER, cov.implemented_endpoints(API_SOURCE), EXCLUDED)
+    text = cov.render_markdown(rows, [])
+
+    assert "| DELETE | `/api/schedules/{id}` |  | excluded: account write |" in text
+    assert "| PUT | `/api/schedules/{id}` |  | no |" in text
+
+
+def test_summary_counts_excluded_operations_separately():
+    rows = cov.build_rows(SWAGGER, cov.implemented_endpoints(API_SOURCE), EXCLUDED)
+
+    assert "**6 of 9 swagger operations have a client method; 1 is excluded on purpose.**" in cov.render_markdown(rows, [])
+
+
+def test_an_exclusion_naming_no_swagger_operation_is_reported():
+    stale = {**EXCLUDED, ("GET", "/api/gone"): "retired"}
+
+    assert cov.invalid_exclusions(SWAGGER, cov.implemented_endpoints(API_SOURCE), stale) == [("GET", "/api/gone")]
+
+
+def test_an_exclusion_of_an_implemented_operation_is_reported():
+    clash = {("GET", "/api/devices"): "not wanted"}
+
+    assert cov.invalid_exclusions(SWAGGER, cov.implemented_endpoints(API_SOURCE), clash) == [("GET", "/api/devices")]
+
+
+def test_every_committed_exclusion_names_an_unimplemented_swagger_operation():
     swagger = json.loads((ROOT / "docs" / "swagger-operations.json").read_text())
     source = (ROOT / "custom_components" / "indra" / "api.py").read_text()
-    implemented = cov.implemented_endpoints(source)
 
-    expected = cov.render_markdown(
-        cov.build_rows(swagger, implemented),
-        cov.unknown_client_endpoints(swagger, implemented),
-    )
+    assert cov.invalid_exclusions(swagger, cov.implemented_endpoints(source), cov.EXCLUDED) == []
 
-    assert (ROOT / "docs" / "coverage.md").read_text() == expected
+
+
+def test_every_remaining_gap_is_either_a_transaction_command_or_the_password_login():
+    """Anything not implemented and not excluded is work another change owns."""
+    swagger = json.loads((ROOT / "docs" / "swagger-operations.json").read_text())
+    source = (ROOT / "custom_components" / "indra" / "api.py").read_text()
+    rows = cov.build_rows(swagger, cov.implemented_endpoints(source), cov.EXCLUDED)
+
+    gaps = {row.path for row in rows if not row.client_method and not row.excluded_reason}
+
+    assert gaps == {"/api/authorize/token"} | {
+        p for p in gaps if p.startswith("/api/transactions/{transactionUid}/")
+    }
 
 
 def test_every_client_call_exists_in_the_swagger():

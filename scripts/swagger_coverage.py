@@ -22,7 +22,7 @@ import json
 import re
 import sys
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,6 +37,66 @@ HTTP_VERBS = ("GET", "POST", "PUT", "DELETE", "PATCH")
 PARAMETER = "{}"
 SUMMARY_MAX_LENGTH = 90
 
+# Operations the integration deliberately never calls, keyed by
+# (verb, swagger path). Each reason is shown in place of "no" in the report,
+# so a gap someone chose is not mistaken for one nobody has got to yet.
+_SIGN_UP = "account sign-up; personal data in the URL"
+_MIGRATION = "legacy account migration; personal data in the URL"
+_MARKETING = "marketing preferences, not charger data"
+_POSTCODE = "postcode lookup, not charger data"
+_ONBOARDING = "installer onboarding"
+_INSTALLER_SETTING = "installer setting"
+_ACCOUNT_WRITE = "account/app management write not offered by this integration"
+
+EXCLUDED: dict[tuple[str, str], str] = {
+    ("GET", "/api/user/verify/{email}/{mobileHash}/{hash}"): _SIGN_UP,
+    ("POST", "/api/user/add/{email}/{emailHash}"): _SIGN_UP,
+    ("GET", "/api/user/exists/{email}/{mac}"): _SIGN_UP,
+    ("POST", "/api/user/personaldetails"): "writes personal details",
+    ("GET", "/api/user/marketingpreferences"): _MARKETING,
+    ("POST", "/api/user/marketingpreferences"): _MARKETING,
+    ("GET", "/api/user/allmarketingpreferences"): _MARKETING,
+    ("POST", "/api/user/appfeedback"): "app feedback, not charger data",
+    ("GET", "/api/migrate/user/{email}"): _MIGRATION,
+    ("GET", "/api/migrate/device/{mac}/{postcode}"): _MIGRATION,
+    ("POST", "/api/migrate/begin/{mac}"): _MIGRATION,
+    ("GET", "/api/migrate/status/{mac}"): _MIGRATION,
+    ("GET", "/api/address/find"): _POSTCODE,
+    ("GET", "/api/address/retrieve"): _POSTCODE,
+    ("POST", "/api/devices/relinquish/{deviceUid}"): "deletes the account",
+    ("GET", "/api/devices/mac/{macAddress}"): _ONBOARDING,
+    ("POST", "/api/devices/confirm/{macAddress}/{locationUid}"): _ONBOARDING,
+    ("GET", "/api/v1/devices/{macAddress}/installation-preflight"): _ONBOARDING,
+    ("POST", "/api/v1/installations"): _ONBOARDING,
+    ("PUT", "/api/v1/devices/{deviceUid}/firmware/latest"): "firmware flashing",
+    ("PUT", "/api/command/turbineoverride/on/{deviceUid}"): _INSTALLER_SETTING,
+    ("PUT", "/api/command/turbineoverride/off/{deviceUid}"): _INSTALLER_SETTING,
+    ("PUT", "/api/devices/{deviceUid}/solar/available"): _INSTALLER_SETTING,
+    ("PUT", "/api/devices/{deviceUid}/solar/unavailable"): _INSTALLER_SETTING,
+    ("GET", "/api/vehicles/lookup/{vrm}"): "vehicle registration in the URL",
+    ("POST", "/api/mobile"): _ACCOUNT_WRITE,
+    ("PUT", "/api/mobile/{mobileUid}"): _ACCOUNT_WRITE,
+    ("PUT", "/api/notification/setting"): _ACCOUNT_WRITE,
+    ("PUT", "/api/notification/schedule"): _ACCOUNT_WRITE,
+    ("POST", "/api/schedules"): _ACCOUNT_WRITE,
+    ("PUT", "/api/schedules/{id}"): _ACCOUNT_WRITE,
+    ("DELETE", "/api/schedules/{id}"): _ACCOUNT_WRITE,
+    ("POST", "/api/tariffs"): _ACCOUNT_WRITE,
+    ("POST", "/api/vehicles"): _ACCOUNT_WRITE,
+    ("PUT", "/api/vehicles/{vehicleUID}"): _ACCOUNT_WRITE,
+    ("DELETE", "/api/vehicles/{vehicleUID}"): _ACCOUNT_WRITE,
+    ("POST", "/api/v1/accounts/{accountId}/integrations"): _ACCOUNT_WRITE,
+    ("DELETE", "/api/v1/accounts/{accountId}/integrations/{integrationId}"): _ACCOUNT_WRITE,
+    ("POST", "/api/v1/accounts/{accountId}/integrations/preflight"): _ACCOUNT_WRITE,
+    ("POST", "/api/v1/accounts/{accountId}/rewards/claims"): _ACCOUNT_WRITE,
+    ("POST", "/api/trials/v2h/schedules"): _ACCOUNT_WRITE,
+    ("PATCH", "/api/v1/installations/{installationUid}"): _ACCOUNT_WRITE,
+    ("POST", "/api/v1/integration/mina"): _ACCOUNT_WRITE,
+    ("POST", "/api/v1/integration/paua"): _ACCOUNT_WRITE,
+    ("POST", "/api/v1/integration/rightcharge"): _ACCOUNT_WRITE,
+    ("POST", "/api/v1/integration/tmc"): _ACCOUNT_WRITE,
+}
+
 
 @dataclass(frozen=True)
 class Row:
@@ -46,6 +106,7 @@ class Row:
     path: str
     summary: str
     client_method: str | None
+    excluded_reason: str | None = None
 
 
 def _normalise(path: str) -> str:
@@ -150,25 +211,58 @@ def _best_swagger_match(
     return best
 
 
-def build_rows(swagger: dict, implemented: dict[tuple[str, str], str]) -> list[Row]:
-    """One row per swagger operation, in swagger order."""
+def _claimed_operations(
+    swagger: dict, implemented: dict[tuple[str, str], str]
+) -> dict[tuple[str, str], str]:
+    """Map (verb, swagger path) to the client method that calls it."""
     claimed: dict[tuple[str, str], str] = {}
     for (verb, client_path), client_method in implemented.items():
         target = _best_swagger_match(swagger, verb, client_path)
         if target is not None:
             claimed[(verb, target)] = client_method
+    return claimed
 
+
+def _summary(operation: dict) -> str:
+    """The operation's summary on one line, shortened, safe in a table cell."""
+    summary = " ".join((operation.get("summary") or "").split())
+    if len(summary) > SUMMARY_MAX_LENGTH:
+        summary = summary[: SUMMARY_MAX_LENGTH - 1].rstrip() + "…"
+    return summary.replace("|", "/")
+
+
+def build_rows(
+    swagger: dict,
+    implemented: dict[tuple[str, str], str],
+    excluded: Mapping[tuple[str, str], str] | None = None,
+) -> list[Row]:
+    """One row per swagger operation, in swagger order."""
+    claimed = _claimed_operations(swagger, implemented)
+    excluded = excluded or {}
     rows = []
     for path, operations in swagger["paths"].items():
         for verb in HTTP_VERBS:
             operation = operations.get(verb.lower())
-            if operation is None:
-                continue
-            summary = " ".join((operation.get("summary") or "").split())
-            if len(summary) > SUMMARY_MAX_LENGTH:
-                summary = summary[: SUMMARY_MAX_LENGTH - 1].rstrip() + "…"
-            rows.append(Row(verb, path, summary.replace("|", "/"), claimed.get((verb, path))))
+            if operation is not None:
+                key = (verb, path)
+                rows.append(
+                    Row(verb, path, _summary(operation), claimed.get(key), excluded.get(key))
+                )
     return rows
+
+
+def invalid_exclusions(
+    swagger: dict,
+    implemented: dict[tuple[str, str], str],
+    excluded: Mapping[tuple[str, str], str],
+) -> list[tuple[str, str]]:
+    """Exclusions naming no swagger operation, or one the client does call."""
+    claimed = _claimed_operations(swagger, implemented)
+    return [
+        (verb, path)
+        for verb, path in excluded
+        if verb.lower() not in swagger["paths"].get(path, {}) or (verb, path) in claimed
+    ]
 
 
 def unknown_client_endpoints(
@@ -182,23 +276,39 @@ def unknown_client_endpoints(
     ]
 
 
+def _status(row: Row) -> str:
+    """The Implemented cell: the client method, the exclusion reason, or "no"."""
+    if row.client_method:
+        return f"yes (`{row.client_method}`)"
+    if row.excluded_reason:
+        return f"excluded: {row.excluded_reason}"
+    return "no"
+
+
+def _excluded_phrase(count: int) -> str:
+    """'1 is excluded on purpose' / '3 are excluded on purpose'."""
+    verb = "is" if count == 1 else "are"
+    return f"{count} {verb} excluded on purpose"
+
+
 def render_markdown(rows: list[Row], unknown: list[tuple[str, str, str]]) -> str:
     """The coverage report as markdown."""
     done = sum(row.client_method is not None for row in rows)
+    skipped = sum(row.excluded_reason is not None for row in rows)
     lines = [
         "# Swagger coverage",
         "",
         "Generated by `python scripts/swagger_coverage.py` from `docs/swagger-operations.json` and",
         "`custom_components/indra/api.py`. Do not edit by hand; a test fails when it is stale.",
         "",
-        f"**{done} of {len(rows)} swagger operations have a client method.**",
+        f"**{done} of {len(rows)} swagger operations have a client method; "
+        f"{_excluded_phrase(skipped)}.**",
         "",
         "| Method | Path | Summary | Implemented |",
         "|---|---|---|---|",
     ]
     for row in rows:
-        status = f"yes (`{row.client_method}`)" if row.client_method else "no"
-        lines.append(f"| {row.method} | `{row.path}` | {row.summary} | {status} |")
+        lines.append(f"| {row.method} | `{row.path}` | {row.summary} | {_status(row)} |")
     if unknown:
         lines += ["", "## Client calls with no swagger operation", ""]
         lines += [f"- {verb} `{path}` in `{method}`" for verb, path, method in unknown]
@@ -252,7 +362,7 @@ def generate() -> str:
     swagger = json.loads(OPERATIONS_PATH.read_text())
     implemented = implemented_endpoints(API_PATH.read_text())
     return render_markdown(
-        build_rows(swagger, implemented),
+        build_rows(swagger, implemented, EXCLUDED),
         unknown_client_endpoints(swagger, implemented),
     )
 
