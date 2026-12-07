@@ -1,0 +1,164 @@
+rules:
+  # Bronze
+  action-setup:
+    status: done
+    comment: async_setup calls services.async_setup_services; no action is registered per config entry.
+  appropriate-polling:
+    status: done
+    comment: Polls Indra's cloud every 60 s by default, configurable from 30 to 300 s in options.
+  brands:
+    status: done
+    comment: brand/ ships icon.png, icon@2x.png and logo.png.
+  common-modules:
+    status: done
+    comment: The coordinator is in coordinator.py and the shared base entity in entity.py.
+  config-flow:
+    status: todo
+    comment: The UI flow works, but strings.json has no data_description for the email field.
+  config-flow-test-coverage:
+    status: done
+    comment: config_flow.py is at 100% (measured 2026-12-06), including recovery after each error and the options flow.
+  dependency-transparency:
+    status: todo
+    comment: The API client lives in this repo (api.py) rather than in a published, versioned library.
+  docs-actions:
+    status: exempt
+    comment: The integration registers no actions yet.
+  docs-high-level-description:
+    status: done
+    comment: README "About the Indra Smart PRO" describes the charger and the brand.
+  docs-installation-instructions:
+    status: done
+    comment: README "Installation" covers Marketplace, HACS and manual installation.
+  docs-removal-instructions:
+    status: todo
+    comment: README does not say how to remove the integration.
+  entity-event-setup:
+    status: exempt
+    comment: Entities subscribe to nothing but the coordinator, which CoordinatorEntity handles.
+  entity-unique-id:
+    status: done
+    comment: Every entity's unique id is the device uid plus a fixed key (entity.py).
+  has-entity-name:
+    status: done
+    comment: IndraEntity sets _attr_has_entity_name for every entity.
+  runtime-data:
+    status: done
+    comment: The coordinator is kept in entry.runtime_data (IndraRuntimeData).
+  test-before-configure:
+    status: done
+    comment: The config flow completes the magic-link login and lists devices before creating the entry.
+  test-before-setup:
+    status: done
+    comment: Setup validates the token, raising ConfigEntryNotReady or ConfigEntryAuthFailed, then runs the first refresh.
+  unique-config-entry:
+    status: done
+    comment: The account email is the unique id; a second entry for it is aborted.
+
+  # Silver
+  action-exceptions:
+    status: todo
+    comment: A failed switch command reverts the state and logs an error instead of raising HomeAssistantError.
+  config-entry-unloading:
+    status: done
+    comment: async_unload_entry unloads all platforms; runtime data goes with the entry.
+  docs-configuration-parameters:
+    status: done
+    comment: README "Options" documents the update interval.
+  docs-installation-parameters:
+    status: done
+    comment: README "Configuration" explains the email and magic-link steps.
+  entity-unavailable:
+    status: done
+    comment: Coordinator entities go unavailable when a poll fails; the solar switch also does when solar status is missing.
+  integration-owner:
+    status: done
+    comment: manifest.json lists a codeowner.
+  log-when-unavailable:
+    status: done
+    comment: Poll failures raise UpdateFailed, which DataUpdateCoordinator logs once and again on recovery.
+  parallel-updates:
+    status: done
+    comment: PARALLEL_UPDATES is 0 for sensor and binary_sensor (coordinator) and 1 for switch (commands).
+  reauthentication-flow:
+    status: done
+    comment: An unrenewable token raises ConfigEntryAuthFailed and the reauth step sends a new magic link.
+  test-coverage:
+    status: done
+    comment: Measured 2026-12-06 - 99% overall; config_flow.py and coordinator.py 100%, every module at least 97%.
+
+  # Gold
+  devices:
+    status: done
+    comment: Each charger is a device with model, manufacturer and firmware version.
+  diagnostics:
+    status: todo
+    comment: There is no diagnostics.py.
+  discovery:
+    status: exempt
+    comment: Chargers are reached through an Indra cloud account; the account cannot be discovered on the network.
+  discovery-update-info:
+    status: exempt
+    comment: No discovery, as above.
+  docs-data-update:
+    status: todo
+    comment: README gives the poll interval but not that data comes from Indra's cloud or when commands show.
+  docs-examples:
+    status: todo
+    comment: README has no automation examples.
+  docs-known-limitations:
+    status: done
+    comment: README "Known Limitations" lists what is missing and known issues.
+  docs-supported-devices:
+    status: done
+    comment: README "Compatibility" names the supported chargers.
+  docs-supported-functions:
+    status: done
+    comment: README "Features" lists every control and sensor.
+  docs-troubleshooting:
+    status: todo
+    comment: README has no troubleshooting section.
+  docs-use-cases:
+    status: todo
+    comment: README does not describe use cases.
+  dynamic-devices:
+    status: todo
+    comment: Entities are created only at setup; a charger added to the account later needs a reload.
+  entity-category:
+    status: done
+    comment: Fault, status and frequency entities are diagnostic.
+  entity-device-class:
+    status: done
+    comment: Measurement sensors and binary sensors set device classes.
+  entity-disabled-by-default:
+    status: todo
+    comment: No entity is disabled by default; noisy diagnostics such as grid frequency are candidates.
+  entity-translations:
+    status: todo
+    comment: Entity names are hard-coded in Python; strings.json has names but no entity sets translation_key.
+  exception-translations:
+    status: todo
+    comment: Exceptions raised to the user carry English text, not translation keys.
+  icon-translations:
+    status: todo
+    comment: Icons are set in Python; there is no icons.json.
+  reconfiguration-flow:
+    status: todo
+    comment: There is no reconfigure step.
+  repair-issues:
+    status: exempt
+    comment: The only failure a user can fix, an expired login, is handled by the reauth flow.
+  stale-devices:
+    status: todo
+    comment: A charger removed from the account keeps its device until removed by hand.
+
+  # Platinum
+  async-dependency:
+    status: todo
+    comment: The API client uses synchronous requests, run in the executor.
+  inject-websession:
+    status: todo
+    comment: The client opens its own requests.Session.
+  strict-typing:
+    status: todo
+    comment: No py.typed and no strict type checking; config_flow.py has untyped parameters.

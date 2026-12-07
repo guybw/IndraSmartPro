@@ -96,8 +96,8 @@ After setup, you can configure:
 ## Compatibility
 
 - **Charger:** Indra Smart PRO 7.4kW (Type 2)
-- **Home Assistant:** 2024.1+
-- **Python:** 3.11+
+- **Home Assistant:** 2026.8+ (the release the tests run against)
+- **Python:** 3.13+ (as Home Assistant 2026.8 requires)
 
 Also reported to work with older Kaluza/ChargedEV branded chargers that have been migrated to Indra's platform.
 
