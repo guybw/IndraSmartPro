@@ -116,7 +116,12 @@ def test_properties_statuses(stub):
     stub.routes[("GET", path)] = (401, {})
     with pytest.raises(IndraAuthError):
         api.get_device_properties("d1")
+    # A server error fails the poll: an empty dict would read as "cable in".
     stub.routes[("GET", path)] = (500, {})
+    with pytest.raises(IndraApiError) as err:
+        api.get_device_properties("d1")
+    assert not isinstance(err.value, IndraAuthError)
+    stub.routes[("GET", path)] = (404, {})
     assert api.get_device_properties("d1") == {}
 
 
@@ -190,10 +195,27 @@ def test_auth_flow(stub):
 
     stub.routes[("GET", "/api/authorize/refresh")] = (401, {})
     assert api.refresh_token() is False
+    stub.routes[("GET", "/api/authorize/refresh")] = (400, {})
+    assert api.refresh_token() is False
+    stub.routes[("GET", "/api/authorize/validate")] = (401, {})
+    assert api.validate_token() is False
 
     stub.routes[("GET", "/api/user/check/user@example.com/mk/1")] = (500, {})
     with pytest.raises(IndraApiError):
         api.request_magic_link()
+
+
+@pytest.mark.parametrize("status", [500, 502, 503, 504, 408, 429])
+def test_outage_is_not_a_refused_login(stub, status):
+    """A server error or rate limit raises, so it is retried, not sent to reauth."""
+    api = _api()
+    stub.routes[("GET", "/api/authorize/validate")] = (status, {})
+    stub.routes[("GET", "/api/authorize/refresh")] = (status, {})
+    for call in (api.validate_token, api.refresh_token):
+        with pytest.raises(IndraApiError) as err:
+            call()
+        assert not isinstance(err.value, IndraAuthError)
+    assert api.jwt_token == TOKEN
 
 
 # -- new behaviour: a hung or unreachable API can't block forever -------------
@@ -249,7 +271,6 @@ def test_every_request_passes_a_timeout(stub, monkeypatch):
         )
 
     for call in (
-        lambda: api.get_device_properties("d1"),
         lambda: api.get_telemetry("loc1"),
         lambda: api.get_solar_status("d1"),
         lambda: api.get_schedules(),
@@ -266,6 +287,7 @@ def test_every_request_passes_a_timeout(stub, monkeypatch):
         lambda: api.unlock_charger("d1"),
     ):
         call()
+    api.get_device_properties("d1")  # 404 from the stub: {}
     with pytest.raises(IndraApiError):
         api.get_devices()  # 404 from the stub
     with pytest.raises(IndraApiError):

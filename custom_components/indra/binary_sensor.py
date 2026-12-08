@@ -151,7 +151,10 @@ class IndraBinarySensor(CoordinatorEntity[IndraDataUpdateCoordinator], BinarySen
         elif key == "cable_connected":
             # Any state other than a known-unplugged one means the cable is
             # in (see CABLE_STATES_UNPLUGGED for why this is a denylist).
+            # No cableState at all is unknown, not "plugged in".
             cable_state = props.get("cableState", {}).get("settingValue") or ""
+            if not cable_state:
+                return None
             return cable_state not in CABLE_STATES_UNPLUGGED
 
         elif key == "supply_issue":

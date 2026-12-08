@@ -21,6 +21,16 @@ class IndraAuthError(IndraApiError):
     """Exception for authentication errors."""
 
 
+def _is_temporary(status: int) -> bool:
+    """Whether an HTTP status says "try again later", not "no".
+
+    Server errors, timeouts at a proxy and rate limiting don't mean the
+    login was refused, so they mustn't send the user through a new magic
+    link login. Other 4xx answers (401, 403, 400 ...) are taken as a refusal.
+    """
+    return status >= 500 or status in (408, 429)
+
+
 class IndraApi:
     """Indra EV Charger API client."""
 
@@ -107,16 +117,29 @@ class IndraApi:
             return None
 
     def validate_token(self) -> bool:
-        """Check if the current token is valid."""
+        """Check if the current token is valid.
+
+        Returns False if Indra rejects the token. Raises IndraApiError if
+        Indra can't answer (server error, rate limit, network failure), so a
+        short outage is retried rather than treated as an expired login.
+        """
         if not self.jwt_token:
             return False
 
         response = self._request("GET", f"{API_URL}/api/authorize/validate", "validate_token")
+        if _is_temporary(response.status_code):
+            raise IndraApiError(f"Failed to validate token: {response.status_code}")
         return response.status_code == 200
 
     def refresh_token(self) -> bool:
-        """Refresh the JWT token."""
+        """Refresh the JWT token.
+
+        Returns False if Indra refuses to renew it. Raises IndraApiError if
+        Indra can't answer, as validate_token does.
+        """
         response = self._request("GET", f"{API_URL}/api/authorize/refresh", "refresh_token")
+        if _is_temporary(response.status_code):
+            raise IndraApiError(f"Failed to refresh token: {response.status_code}")
         if response.status_code == 200:
             token = response.text.strip().strip('"')
             if len(token) > 50:
@@ -146,6 +169,10 @@ class IndraApi:
             return response.json()
         elif response.status_code == 401:
             raise IndraAuthError("Authentication failed")
+        if _is_temporary(response.status_code):
+            # An empty dict would read as "cable connected" (no cableState),
+            # so fail the poll instead of inventing a state.
+            raise IndraApiError(f"Failed to get device properties: {response.status_code}")
         return {}
 
     def get_telemetry(self, location_uid: str) -> dict[str, Any]:
