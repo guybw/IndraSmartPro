@@ -6,10 +6,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_EMAIL, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers.storage import Store
 
 from .api import IndraApi, IndraApiError
 from .const import DOMAIN, CONF_MOBILE_KEY, CONF_JWT_TOKEN
-from .coordinator import IndraDataUpdateCoordinator
+from .coordinator import STORAGE_VERSION, IndraDataUpdateCoordinator, storage_key
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -84,3 +85,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.data[DOMAIN].pop(entry.entry_id)
 
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Delete the entry's saved session baselines when it is removed."""
+    await Store(hass, STORAGE_VERSION, storage_key(entry.entry_id)).async_remove()

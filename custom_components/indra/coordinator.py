@@ -24,8 +24,16 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
-STORAGE_KEY = f"{DOMAIN}_session_baselines"
+# One file per config entry: with two Indra accounts a shared file let each
+# account's save overwrite the other's baselines. LEGACY_STORAGE_KEY is the
+# shared file older versions wrote; it is read once to carry baselines over.
+LEGACY_STORAGE_KEY = f"{DOMAIN}_session_baselines"
 STORAGE_VERSION = 1
+
+
+def storage_key(entry_id: str) -> str:
+    """The Store key holding one config entry's session baselines."""
+    return f"{LEGACY_STORAGE_KEY}.{entry_id}"
 
 
 class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -49,7 +57,7 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Track session energy baselines (activeEnergyToEv at plug-in)
         self._session_baselines: dict[str, float | None] = {}
         self._prev_cable_connected: dict[str, bool] = {}
-        self._store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self._store = Store(hass, STORAGE_VERSION, storage_key(entry.entry_id))
         self._storage_loaded = False
         self._last_token_refresh_attempt = None
 
@@ -58,11 +66,28 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._storage_loaded:
             return
         stored = await self._store.async_load()
+        if stored is None:
+            stored = await self._migrate_legacy_baselines()
         if stored and isinstance(stored, dict):
             self._session_baselines = stored.get("baselines", {})
             self._prev_cable_connected = stored.get("cable_connected", {})
             _LOGGER.debug("Restored session baselines: %s", self._session_baselines)
         self._storage_loaded = True
+
+    async def _migrate_legacy_baselines(self) -> dict[str, Any] | None:
+        """Read the shared baselines file older versions wrote.
+
+        Its keys are charger IDs, so another account's chargers in it are
+        simply never looked up. It is removed once no other Indra entry
+        could still need it.
+        """
+        legacy = Store(self.hass, STORAGE_VERSION, LEGACY_STORAGE_KEY)
+        stored = await legacy.async_load()
+        if stored is None:
+            return None
+        if len(self.hass.config_entries.async_entries(DOMAIN)) <= 1:
+            await legacy.async_remove()
+        return stored
 
     async def _save_baselines(self) -> None:
         """Persist session baselines to disk."""
@@ -138,6 +163,12 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             data = {"devices": {}}
             baselines_changed = False
 
+            # The schedule list covers the whole account, so fetch it once
+            # per poll rather than once per charger.
+            all_schedules = await self.hass.async_add_executor_job(
+                self.api.get_schedules
+            )
+
             for device in devices:
                 device_uid = device.get("deviceUID")
                 location_uid = device.get("location", {}).get("locationUID")
@@ -169,10 +200,6 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self.api.get_current_transaction, device_uid
                 )
 
-                # Get schedules for this device
-                all_schedules = await self.hass.async_add_executor_job(
-                    self.api.get_schedules
-                )
                 device_schedules = [
                     s for s in all_schedules
                     if s.get("deviceUId") == device_uid
@@ -185,9 +212,14 @@ class IndraDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # "notCharging" and "disabled" mean the cable is connected
                 # but not actively charging (e.g. supplier paused the charge
                 # overnight, or charging isn't currently permitted).
+                # A missing cableState says nothing about the cable, so the
+                # last known state is kept rather than read as "plugged in".
                 cable_state = props.get("cableState", {}).get("settingValue") or ""
-                cable_connected = cable_state not in CABLE_STATES_UNPLUGGED
                 was_connected = self._prev_cable_connected.get(device_uid, False)
+                if cable_state:
+                    cable_connected = cable_state not in CABLE_STATES_UNPLUGGED
+                else:
+                    cable_connected = was_connected
                 telem_data = device_telemetry.get("data", {})
                 current_energy_wh = telem_data.get("activeEnergyToEv")
 
