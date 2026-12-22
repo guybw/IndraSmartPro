@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
@@ -19,6 +20,7 @@ from . import fixtures
 from .conftest import mock_api
 
 SNAPSHOT = Path(__file__).parent / "snapshots" / "entities.json"
+SNAPSHOT_TIME = "2026-12-06T12:00:00+00:00"
 
 
 def _jsonable(value):
@@ -51,7 +53,12 @@ async def _capture(hass: HomeAssistant, entry) -> dict:
 
 
 @pytest.mark.parametrize("scenario", sorted(fixtures.SCENARIOS))
-async def test_entities_match_snapshot(hass: HomeAssistant, config_entry, scenario) -> None:
+async def test_entities_match_snapshot(
+    hass: HomeAssistant, config_entry, scenario, freezer: FrozenDateTimeFactory
+) -> None:
+    # The monthly energy sensor's last_reset is the start of the current
+    # month, so the clock is fixed to keep the snapshot stable.
+    freezer.move_to(SNAPSHOT_TIME)
     with mock_api(fixtures.SCENARIOS[scenario]):
         config_entry.add_to_hass(hass)
         assert await hass.config_entries.async_setup(config_entry.entry_id)
