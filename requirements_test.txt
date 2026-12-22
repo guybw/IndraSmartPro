@@ -1,2 +1,5 @@
 pytest-homeassistant-custom-component==0.13.356
 pytest-timeout
+# The harness patches habluetooth.util.recover_adapter, which habluetooth 10 removed;
+# unpinned, CI picks up 10.x and every test errors at setup.
+habluetooth==7.2.2
